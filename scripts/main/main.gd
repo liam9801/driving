@@ -3,6 +3,7 @@ extends Node3D
 ## the top-level game loop (driving input, GPS waypoint, auto shops, day cycle).
 
 const WAYPOINT_COLOR := Color(0.2, 0.85, 1.0)
+const NameLabelsScript := preload("res://scripts/world/name_labels.gd")
 
 var world: WorldBuilder
 var vehicle: VehicleController
@@ -16,6 +17,9 @@ var loading: LoadingOverlay
 
 var _waypoint_node: Node3D
 var _waypoint_label: Label3D
+var _guide_node: Node3D
+var _labels
+var _place_timer: float = 0.0
 var _route_mesh: MeshInstance3D
 var _shop_open: bool = false
 var _shop_cooldown: float = 0.0
@@ -45,6 +49,9 @@ func _ready() -> void:
 	_spawn_traffic()
 	_build_ui()
 	_build_waypoint_visuals()
+	_labels = NameLabelsScript.new()
+	_labels.name = "NameLabels"
+	_node("World").add_child(_labels)
 	_connect_signals()
 	loading.finish()
 	print("[Main] Port Melbourne online — %d shops, %d lanes" % [
@@ -125,31 +132,71 @@ func _build_waypoint_visuals() -> void:
 	_waypoint_node.name = "WaypointMarker"
 	_waypoint_node.visible = false
 	add_child(_waypoint_node)
-	var cone := MeshInstance3D.new()
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = 0.0
-	mesh.bottom_radius = 0.55
-	mesh.height = 1.5
-	mesh.radial_segments = 4
-	cone.mesh = mesh
+
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = WAYPOINT_COLOR
 	mat.emission_enabled = true
 	mat.emission = WAYPOINT_COLOR
 	mat.emission_energy_multiplier = 2.2
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+
+	# A light column on the destination itself, the way a mission marker reads.
+	var beam := MeshInstance3D.new()
+	var beam_mesh := CylinderMesh.new()
+	beam_mesh.top_radius = 0.5
+	beam_mesh.bottom_radius = 0.5
+	beam_mesh.height = 15.0
+	beam_mesh.radial_segments = 10
+	beam_mesh.cap_top = false
+	beam_mesh.cap_bottom = false
+	beam.mesh = beam_mesh
+	var beam_mat := mat.duplicate() as StandardMaterial3D
+	beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	beam_mat.albedo_color = Color(WAYPOINT_COLOR.r, WAYPOINT_COLOR.g, WAYPOINT_COLOR.b, 0.3)
+	beam_mat.emission_energy_multiplier = 1.2
+	beam.material_override = beam_mat
+	beam.position = Vector3(0, 7.5, 0)
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_waypoint_node.add_child(beam)
+
+	var cone := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = 0.0
+	mesh.bottom_radius = 0.8
+	mesh.height = 1.8
+	mesh.radial_segments = 4
+	cone.mesh = mesh
 	cone.material_override = mat
-	cone.rotation_degrees = Vector3(-90, 0, 0)
+	cone.rotation_degrees = Vector3(180, 0, 0)
+	cone.position = Vector3(0, 15.4, 0)
 	_waypoint_node.add_child(cone)
+
 	_waypoint_label = Label3D.new()
-	_waypoint_label.font_size = 72
-	_waypoint_label.pixel_size = 0.006
+	_waypoint_label.font_size = 30
+	_waypoint_label.pixel_size = 0.01
+	_waypoint_label.fixed_size = true
 	_waypoint_label.modulate = Color(0.85, 0.98, 1)
-	_waypoint_label.outline_size = 14
+	_waypoint_label.outline_size = 12
 	_waypoint_label.outline_modulate = Color(0.02, 0.05, 0.08)
-	_waypoint_label.position = Vector3(0, 1.3, 0)
+	_waypoint_label.position = Vector3(0, 17.4, 0)
 	_waypoint_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_waypoint_node.add_child(_waypoint_label)
+
+	# A small arrow over the car, so the giant destination label is not needed.
+	_guide_node = Node3D.new()
+	_guide_node.name = "GuideArrow"
+	_guide_node.visible = false
+	add_child(_guide_node)
+	var guide := MeshInstance3D.new()
+	var guide_mesh := CylinderMesh.new()
+	guide_mesh.top_radius = 0.0
+	guide_mesh.bottom_radius = 0.36
+	guide_mesh.height = 1.0
+	guide_mesh.radial_segments = 4
+	guide.mesh = guide_mesh
+	guide.material_override = mat
+	guide.rotation_degrees = Vector3(-90, 0, 0)
+	_guide_node.add_child(guide)
 
 	_route_mesh = MeshInstance3D.new()
 	_route_mesh.name = "RouteLine"
@@ -188,20 +235,78 @@ func _process(delta: float) -> void:
 	if GameState.has_waypoint and _waypoint_node != null:
 		var car_pos := vehicle.global_position
 		var target := GameState.waypoint
-		_waypoint_node.global_position = car_pos + Vector3(0, 3.4, 0)
-		var dir := target - car_pos
-		dir.y = 0.0
-		if dir.length_squared() > 0.01:
-			_waypoint_node.rotation.y = atan2(-dir.x, -dir.z)
-		var dist := Vector2(target.x, target.z).distance_to(Vector2(car_pos.x, car_pos.z))
-		_waypoint_label.text = "%s\n%d m" % [GameState.waypoint_label, int(dist)]
+		_waypoint_node.global_position = Vector3(target.x, 0.0, target.z)
+		_waypoint_label.text = GameState.waypoint_label
 		_waypoint_node.visible = true
+		if _guide_node != null:
+			var dir := target - car_pos
+			dir.y = 0.0
+			_guide_node.global_position = car_pos + Vector3(0, 2.6, 0)
+			_guide_node.visible = dir.length() > 26.0
+			if dir.length_squared() > 1.0:
+				_guide_node.look_at(Vector3(target.x, _guide_node.global_position.y, target.z),
+					Vector3.UP)
 	elif _waypoint_node != null:
 		_waypoint_node.visible = false
+		if _guide_node != null:
+			_guide_node.visible = false
 
+	if _labels != null:
+		_labels.refresh(vehicle.global_position, delta)
+	_update_place(delta)
 	_update_navigation(delta)
 	_top_speed = maxf(_top_speed, vehicle.get_speed_kmh())
 	GameState.best_top_speed = maxf(GameState.best_top_speed, _top_speed)
+
+
+func _park_kind_label(kind: String) -> String:
+	match kind:
+		"pitch", "stadium", "sports", "track":
+			return "Sports ground"
+		"garden":
+			return "Garden"
+		"playground":
+			return "Playground"
+		"golf":
+			return "Golf course"
+		"cemetery":
+			return "Cemetery"
+		"forest", "scrub", "nature", "wetland":
+			return "Bushland"
+		_:
+			return "Reserve"
+
+
+## "139 Cruikshank St · Terrace" (or the reserve you are inside) in the top-left
+## card, refreshed a few times a second.
+func _update_place(delta: float) -> void:
+	if hud == null:
+		return
+	_place_timer -= delta
+	if _place_timer > 0.0:
+		return
+	_place_timer = 0.35
+	var p := Vector2(vehicle.global_position.x, vehicle.global_position.z)
+	var park := PortMelbourneData.park_at(p)
+	if not park.is_empty():
+		var kind := _park_kind_label(str(park["kind"]))
+		var name := str(park["name"])
+		hud.set_place(("%s · %s" % [name, kind]) if not name.is_empty() else kind)
+		return
+	var near := PortMelbourneData.nearby_buildings(p, 45.0, 1)
+	if near.is_empty():
+		hud.set_place("")
+		return
+	var b: Dictionary = near[0]
+	var parts := PackedStringArray()
+	var nm := str(b.get("name", ""))
+	var address := PortMelbourneData.building_address(b)
+	if not nm.is_empty():
+		parts.append(nm)
+	if not address.is_empty():
+		parts.append(address)
+	parts.append(PortMelbourneData.building_type_label(b))
+	hud.set_place(" · ".join(parts))
 
 
 ## Dev/CI self-test (run with `--smoke-test`): drives, cycles cameras, opens the
@@ -219,6 +324,18 @@ func _smoke_test() -> void:
 	check.call(PortMelbourneData.buildings().size() > 4000, "4000+ real building footprints")
 	check.call(PortMelbourneData.addresses().size() > 2000, "address index populated")
 	check.call(world.shops.size() == 5, "five auto shops placed")
+	check.call(PortMelbourneData.parks().size() > 500, "600+ real open spaces baked")
+	check.call(world.park_count > 400, "park surfaces built from real outlines")
+	check.call(world.park_trees > 300, "park trees planted")
+	check.call(world.shore_walls > 200, "shoreline walls keep the car out of the bay")
+	var albert := false
+	for park in PortMelbourneData.parks():
+		if str(park["name"]) == "Albert Park":
+			albert = true
+			break
+	check.call(albert, "Albert Park relation outline present")
+	check.call(_labels != null and _labels.visible_count() > 0, "name labels above nearby places")
+	check.call(hud != null and not hud._place_label.text.is_empty(), "building identification line")
 	print("[SmokeTest] world stats: %s" % str(world.stats()))
 	var bay := world.get_node_or_null("PORT_PHILLIP_BAY_PLACEHOLDER")
 	if bay == null:

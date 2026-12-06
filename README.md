@@ -36,11 +36,27 @@ of the suburb.
 ## What's in it
 
 **World** — terrain following the real shoreline, Albert Park Lake as water, asphalt with
-lane markings and tram rails, kerbs, crossings, street name and speed signs, street lights,
-trees, pier bollards, and buildings generated from real footprints: Victorian terrace rows
-with verandas and ironwork, semi-detached houses, townhouses, Bay St shopfronts with
-awnings, waterfront apartments with balconies, warehouses in the industrial south, and the
-South Melbourne / Albert Park blocks on the way to MSAC.
+lane markings and tram rails, kerbs, crossings, street name and speed signs (now using the
+signposted OSM `maxspeed` where one is tagged), street lights, trees, pier bollards, and
+buildings generated from real footprints: Victorian terrace rows with verandas and
+ironwork, semi-detached houses, townhouses, Bay St shopfronts with awnings, waterfront
+apartments with balconies, warehouses in the industrial south, and the South Melbourne /
+Albert Park blocks on the way to MSAC.
+
+**Parks from their real outlines** — all 660 open spaces in the survey (parks, reserves,
+ovals, gardens, playgrounds, golf courses, cemeteries, bushland; 662 baked polygons
+including the Albert Park relation) are filled from their actual OSM boundary, not circles.
+Ovals get AFL/cricket markings and posts, tennis courts their lines and net, soccer pitches
+goals, bowls greens a centre line, tracks a running-track band. Playgrounds get swings,
+slides and spring riders; parks get benches and 1,700 instanced plane trees that avoid
+pitches and water. The address map fills the same polygons, so the green on the map is the
+green you drive through.
+
+**Which building is which** — the top-left card adds the name, street address and type of
+the building you are actually beside (or the reserve you are standing in). Notables — named
+buildings, shops, apartments, halls and warehouses, plus reserves, piers and stations — get
+a constant-size floating name tag above the roof within 120 m, so you can read what you are
+looking at without the map.
 
 **GPS with directions** — the minimap and the full-screen map both draw the live on-road
 route, and the HUD shows a GTA-style turn card: a drawn arrow, "Turn right onto Liardet
@@ -56,7 +72,10 @@ number, reserve and pier.
 footprints, reserves, the lake, water, piers) with a live "you are here" marker, pinch/scroll
 zoom, and tap-to-set a waypoint with an on-road route line.
 
-**Driving** — four-wheel raycast suspension with independent springs and dampers, weight
+**You cannot drive on the bay** — the ground slab runs under the water, so an invisible
+collision wall follows every surveyed shoreline (and Albert Park Lake) and keeps the car on
+land; the destination marker no longer hangs a giant label over the car either: it is a
+light column at the destination plus a small direction arrow. with independent springs and dampers, weight
 transfer, progressive tyre grip and drift, skid marks, multi-gear automatic with a torque
 curve and shift logic, headlights, brake/reverse lights and indicators. Three cameras.
 Steering matches the car's own axis (left locks left), opening the map releases the
@@ -83,7 +102,9 @@ scenes/main/port_melbourne_world.tscn   root scene (Lighting/World/Traffic/Vehic
 scripts/main/main.gd                    build sequence, spawn, shops, route/turn guidance
 scripts/data/port_melbourne_data.gd     dataset loader, address index, search, workshops
 scripts/data/street_graph.gd            lane graph, intersections, routing
-scripts/world/*.gd                      terrain, lake, roads, buildings, furniture, landmarks
+scripts/world/*.gd                      terrain, lake, roads, parks, buildings, furniture, landmarks
+scripts/world/park_builder.gd           real park outlines, pitches, playgrounds, park trees
+scripts/world/name_labels.gd            floating names for buildings, reserves and piers
 scripts/core/*.gd                       vehicle controller, camera rig, skid marks, traffic
 scripts/cars/car_model_builder.gd       five multi-part car bodies
 ui/*.gd                                 HUD, nav card, minimap, address map, workshop, touch
@@ -114,9 +135,10 @@ godot --headless --path . --script res://tools/dump_map.gd   # optional map prev
 godot --headless --path . -- --smoke-test
 ```
 
-34 checks: world build, real data counts, bay water mesh, five workshops, car on its
-wheels, throttle → speed, left steering actually turns left, map open releases the
-throttle, camera cycling, map open/search/waypoint/route, workshop open/apply/close,
-routes to 139 Cruikshank St and MSAC, turn-by-turn text and minimap route/next-turn
-marker, 46 traffic cars and a knocked-over signal, HUD and minimap. Exits non-zero on
-failure.
+41 checks: world build, real data counts, 600+ baked open spaces, park surfaces and trees
+built from real outlines, Albert Park's relation polygon, shoreline walls, building name
+labels, building identification line, bay water mesh, five workshops, car on its wheels, throttle → speed, left steering
+actually turns left, map open releases the throttle, camera cycling, map open/search/
+waypoint/route, workshop open/apply/close, routes to 139 Cruikshank St and MSAC,
+turn-by-turn text and minimap route/next-turn marker, 46 traffic cars and a knocked-over
+signal, HUD and minimap. Exits non-zero on failure.

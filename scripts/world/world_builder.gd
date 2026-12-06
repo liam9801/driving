@@ -9,6 +9,7 @@ extends Node3D
 signal progress_changed(fraction: float, label: String)
 
 const CHUNK := 500.0
+const ParkBuilderScript := preload("res://scripts/world/park_builder.gd")
 const ROAD_Y := 0.055
 const PATH_Y := 0.175
 const PAINT_Y := 0.075
@@ -31,6 +32,9 @@ var _junction_cells: Dictionary = {}
 var _builders_done: int = 0
 var _budget_ms: int = 0
 var _coast: PackedVector2Array = PackedVector2Array()
+var park_count: int = 0
+var park_trees: int = 0
+var shore_walls: int = 0
 
 
 func build() -> void:
@@ -55,6 +59,13 @@ func build() -> void:
 
 	progress_changed.emit(0.18, "Paving Bay Street and the back streets")
 	await _build_roads()
+	await _tick()
+
+	progress_changed.emit(0.34, "Filling the reserves and ovals")
+	var pb = ParkBuilderScript.new()
+	pb.build(self)
+	park_count = pb.parks
+	park_trees = pb.trees
 	await _tick()
 
 	progress_changed.emit(0.4, "Building houses, shops and warehouses")
@@ -306,6 +317,38 @@ func _build_terrain() -> void:
 			kit.add_ribbon("sand", beach_pts, 11.0, Color(1, 1, 1))
 	_build_water(runs)
 	_build_inland_water()
+	_shore_walls(runs)
+
+
+## The bay and the lakes are water, not tarmac: an invisible wall along every
+## surveyed shoreline keeps the car on land (the ground slab runs under the bay).
+func _shore_walls(runs: Array[PackedVector2Array]) -> void:
+	var count := 0
+	count += _wall_chain(runs)
+	for wp in PortMelbourneData.water_polygons():
+		if str(wp.get("kind", "")) != "water":
+			continue
+		var poly: PackedVector2Array = wp["poly"]
+		if poly.size() < 3:
+			continue
+		count += _wall_chain([poly] as Array[PackedVector2Array])
+	shore_walls = count
+
+
+func _wall_chain(chains: Array[PackedVector2Array]) -> int:
+	var count := 0
+	for run in chains:
+		for i in range(run.size() - 1):
+			var a: Vector2 = run[i]
+			var b: Vector2 = run[i + 1]
+			var d := a.distance_to(b)
+			if d < 0.4 or d > 260.0:
+				continue
+			var mid := (a + b) * 0.5
+			var basis := Basis(Vector3.UP, atan2(b.x - a.x, b.y - a.y))
+			colliders.add_box(Vector3(mid.x, 1.3, mid.y), Vector3(0.7, 2.6, d + 0.8), basis)
+			count += 1
+	return count
 
 
 func _flat_ground() -> void:

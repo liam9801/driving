@@ -72,12 +72,23 @@ static func bake() -> ImageTexture:
 		if row + 2 < RES:
 			img.fill_rect(Rect2i(px, row + 1, 1, 2), C_DEEP)
 
-	# Reserves and ovals, filled as real polygons.
-	for lm in PortMelbourneData.landmarks():
-		var kind: String = lm["kind"]
-		var poly: PackedVector2Array = lm["poly"]
-		if kind in ["park", "pitch", "garden", "playground", "marina"] and poly.size() >= 3:
-			_fill_polygon(img, poly, C_PARK)
+	# Every reserve, oval, garden and patch of bushland, filled from its real
+	# outline (this now includes the multipolygon parks such as Albert Park).
+	for park in PortMelbourneData.parks():
+		var poly: PackedVector2Array = park["poly"]
+		if poly.size() < 3:
+			continue
+		var col := C_PARK
+		match str(park["kind"]):
+			"pitch", "stadium", "sports", "track":
+				col = Color(0.14, 0.26, 0.15)
+			"forest", "scrub", "wetland":
+				col = Color(0.09, 0.16, 0.11)
+			"cemetery":
+				col = Color(0.12, 0.17, 0.13)
+			"playground":
+				col = Color(0.2, 0.24, 0.16)
+		_fill_polygon(img, poly, col)
 	# Inland water on top of the parks (Albert Park Lake sits inside the park).
 	for wp in PortMelbourneData.water_polygons():
 		if str(wp.get("kind", "")) != "water":

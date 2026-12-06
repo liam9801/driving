@@ -11,6 +11,7 @@ extends RefCounted
 const STREETS_PATH := "res://data/port_melbourne_streets.json"
 const BUILDINGS_PATH := "res://data/port_melbourne_buildings.json"
 const LANDMARKS_PATH := "res://data/port_melbourne_landmarks.json"
+const PARKS_PATH := "res://data/port_melbourne_parks.json"
 const COAST_PATH := "res://data/port_melbourne_coast.json"
 const META_PATH := "res://data/port_melbourne_meta.json"
 
@@ -139,6 +140,7 @@ static var _meta: Dictionary = {}
 static var _buildings: Array[Dictionary] = []
 static var _streets: Array[Dictionary] = []
 static var _landmarks: Array[Dictionary] = []
+static var _parks: Array[Dictionary] = []
 static var _coast: Array[PackedVector2Array] = []
 static var _water: Array[Dictionary] = []
 static var _addresses: Array[Dictionary] = []
@@ -170,6 +172,7 @@ static func ensure_loaded() -> void:
 	_buildings = _parse_buildings(_read_json(BUILDINGS_PATH, []))
 	_streets = _parse_streets(_read_json(STREETS_PATH, []))
 	_landmarks = _parse_landmarks(_read_json(LANDMARKS_PATH, []))
+	_parks = _parse_parks(_read_json(PARKS_PATH, []))
 	var coast_data: Dictionary = _read_json(COAST_PATH, {})
 	_coast = _parse_paths(coast_data.get("coast", []))
 	_water = _parse_water(coast_data.get("water", []))
@@ -238,6 +241,7 @@ static func _parse_streets(raw: Array) -> Array[Dictionary]:
 			continue
 		var name := str(d.get("n", ""))
 		var cls := str(d.get("c", "residential"))
+		var tag_speed := _maxspeed_kmh(str(d.get("mx", "")))
 		out.append({
 			"name": name,
 			"short": short_name(name),
@@ -245,7 +249,7 @@ static func _parse_streets(raw: Array) -> Array[Dictionary]:
 			"width": float(d.get("w", 6.0)),
 			"pts": pts,
 			"oneway": str(d.get("o", "")) in ["yes", "true", "1", "-1"],
-			"speed": _speed_for(name, cls),
+			"speed": tag_speed if tag_speed > 0 else _speed_for(name, cls),
 			"style": str(STREET_STYLE.get(name, "residential")),
 			"drivable": cls not in ["footway", "path", "cycleway", "steps", "track"],
 		})
@@ -278,6 +282,30 @@ static func _parse_buildings(raw: Array) -> Array[Dictionary]:
 			"area": float(d.get("a", 0.0)),
 			"height": _height_for(kind, levels),
 			"style": _style_for(kind, levels),
+		})
+	return out
+
+
+static func _parse_parks(raw: Array) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for entry in raw:
+		if not (entry is Dictionary):
+			continue
+		var d: Dictionary = entry
+		var pts := PackedVector2Array()
+		for p in d.get("p", []):
+			if p is Array and (p as Array).size() >= 2:
+				pts.append(Vector2(float(p[0]), float(p[1])))
+		if pts.size() < 3:
+			continue
+		var c: Array = d.get("c", [0.0, 0.0])
+		out.append({
+			"kind": str(d.get("k", "park")),
+			"name": str(d.get("n", "")),
+			"sport": str(d.get("sp", "")),
+			"area": float(d.get("a", 0.0)),
+			"centroid": Vector2(float(c[0]), float(c[1])) if c.size() >= 2 else _poly_centroid(pts),
+			"poly": pts,
 		})
 	return out
 
@@ -354,6 +382,27 @@ static func _style_for(kind: String, levels: int) -> String:
 			return "semidetached"
 		return "house"
 	return "house"
+
+
+## "40", "40 km/h", "25 mph", "walk" — the signposted limit where OSM has one.
+static func _maxspeed_kmh(raw: String) -> int:
+	var text := raw.strip_edges().to_lower()
+	if text.is_empty():
+		return 0
+	if text.contains("walk"):
+		return 10
+	var digits := ""
+	for ch in text:
+		if ch >= "0" and ch <= "9":
+			digits += ch
+		elif not digits.is_empty():
+			break
+	if digits.is_empty():
+		return 0
+	var value := int(digits)
+	if "mph" in text:
+		value = int(round(float(value) * 1.609))
+	return clampi(value, 5, 110)
 
 
 static func _speed_for(name: String, cls: String) -> int:
@@ -777,3 +826,76 @@ static func map_landmarks() -> Array[Dictionary]:
 				"library", "club", "sports", "ferry_terminal", "station"]:
 			out.append(lm)
 	return out
+
+
+# ----------------------------------------------------------- identification
+
+static func parks() -> Array[Dictionary]:
+	ensure_loaded()
+	return _parks
+
+
+## Open space under a point, for the HUD's "where am I" line.
+static func park_at(p: Vector2) -> Dictionary:
+	ensure_loaded()
+	for park in _parks:
+		var c: Vector2 = park["centroid"]
+		if c.distance_squared_to(p) > 250000.0:
+			continue
+		var poly: PackedVector2Array = park["poly"]
+		if Geometry2D.is_point_in_polygon(p, poly):
+			return park
+	return {}
+
+
+static func building_type_label(b: Dictionary) -> String:
+	match str(b.get("style", "")):
+		"shop":
+			return "Shops"
+		"tower":
+			return "Offices"
+		"apartment":
+			return "Apartments"
+		"warehouse":
+			return "Warehouse"
+		"civic":
+			return "Civic building"
+		"outbuilding":
+			return "Outbuilding"
+		"terrace":
+			return "Terrace"
+		"semidetached":
+			return "Semi-detached"
+		_:
+			return "House"
+
+
+static func building_address(b: Dictionary) -> String:
+	var street := short_name(str(b.get("street", "")))
+	var house := str(b.get("house", ""))
+	if street.is_empty():
+		return ""
+	if house.is_empty():
+		return street
+	return "%s %s" % [house, street]
+
+
+## Nearest buildings, closest first. Budgeted by radius so a 4 Hz HUD update is
+## a single pass over the 14.7k footprints.
+static func nearby_buildings(p: Vector2, radius: float, limit: int = 6) -> Array[Dictionary]:
+	ensure_loaded()
+	var r2 := radius * radius
+	var found: Array[Dictionary] = []
+	for b in _buildings:
+		var c: Vector2 = b["centroid"]
+		var d := c.distance_squared_to(p)
+		if d > r2:
+			continue
+		var copy: Dictionary = b.duplicate()
+		copy["dist"] = sqrt(d)
+		found.append(copy)
+	found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["dist"]) < float(b["dist"]))
+	if found.size() > limit:
+		found.resize(limit)
+	return found

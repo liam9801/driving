@@ -10,6 +10,7 @@ var minimap: Minimap
 var speedo: Speedometer
 var _street_label: Label
 var _time_label: Label
+var _place_label: Label
 var _camera_chip: Label
 var _gps_card: PanelContainer
 var _gps_label: Label
@@ -53,6 +54,11 @@ func _build() -> void:
 	top.add_child(_street_label)
 	_time_label = UITheme.make_label("Port Melbourne 3207 · Golden hour", 13, UITheme.MUTED)
 	lv.add_child(_time_label)
+	# What you are actually next to: name, address and building type.
+	_place_label = UITheme.make_label("", 13, UITheme.ACCENT_COOL)
+	_place_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_place_label.custom_minimum_size = Vector2(300, 0)
+	lv.add_child(_place_label)
 
 	# Camera chip
 	_camera_chip = UITheme.make_label("CHASE", 12, UITheme.ACCENT_COOL)
@@ -252,6 +258,17 @@ func _update_shop_prompt(p: Vector3) -> void:
 		var lbl := _shop_prompt.get_child(0) as Label
 		if lbl != null:
 			lbl.text = "%s — drive in to customise" % near
+
+
+## "Sandridge Performance Centre · Shops · 226 Bay St" for the building you are
+## beside, or the reserve you are standing in.
+func set_place(text: String) -> void:
+	if _place_label == null:
+		return
+	if _place_label.text == text:
+		return
+	_place_label.text = text
+	_place_label.visible = not text.is_empty()
 
 
 func on_speed(_kmh: float) -> void:

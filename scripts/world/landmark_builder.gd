@@ -134,16 +134,9 @@ func _ovals(world: WorldBuilder) -> void:
 		if p == Vector2.ZERO:
 			continue
 		var kit := world.kit_at(p)
+		# The grass, oval markings and goals come from the real park outline in
+		# ParkBuilder; here we only add the buildings beside the ovals.
 		var r := 62.0 if name != "Garden City Reserve" else 40.0
-		kit.add_disc("grass", Vector3(p.x, 0.05, p.y), r, Color(0.31, 0.5, 0.26), 28)
-		kit.add_ring("marking", Vector3(p.x, 0.07, p.y), r - 1.4, r - 1.0, Color(0.92, 0.92, 0.9), 32)
-		kit.add_ring("marking", Vector3(p.x, 0.07, p.y), 8.6, 9.0, Color(0.92, 0.92, 0.9), 24)
-		for s in SIDES:
-			var gp := Vector3(p.x, 0.0, p.y + s * (r - 4.0))
-			for post in [-1.0, 1.0]:
-				kit.add_cylinder("trim", gp + Vector3(post * 3.0, 0.0, 0), 0.1, 0.09, 4.2,
-					Color(0.95, 0.95, 0.92), 6)
-			kit.add_box("trim", Vector3(gp.x, 4.2, gp.z), Vector3(6.2, 0.14, 0.14), Color(0.95, 0.95, 0.92))
 		if name == "North Port Oval":
 			var stand := Vector3(p.x - r - 8.0, 0.0, p.y)
 			kit.add_box("concrete", Vector3(stand.x, 2.2, stand.z), Vector3(16, 4.4, 40), Color(0.72, 0.71, 0.68))
