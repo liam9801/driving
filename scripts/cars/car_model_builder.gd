@@ -193,12 +193,14 @@ func _make_materials() -> void:
 	_paint_mat = _make_paint_material()
 	_mats = {
 		"paint": _paint_mat,
-		"carbon": _mat(Color(0.055, 0.058, 0.065), 0.3, 0.45),
-		"glass": _mat(Color(0.055, 0.075, 0.09), 0.045, 0.25, true),
-		"trim": _mat(Color(0.045, 0.045, 0.05), 0.82, 0.0),
-		"chrome": _mat(Color(0.82, 0.84, 0.87), 0.12, 1.0),
-		"tyre": _mat(Color(0.038, 0.038, 0.042), 0.96, 0.0),
-		"rim": _mat(Color(0.45, 0.46, 0.49), 0.22, 0.9),
+		"carbon": _mat(Color(0.052, 0.055, 0.06), 0.34, 0.35),
+		# Tinted glass you can see the seats through, with a hard sky reflection.
+		"glass": _mat(Color(0.035, 0.05, 0.062, 0.56), 0.03, 0.45, true),
+		"trim": _mat(Color(0.04, 0.042, 0.046), 0.78, 0.0),
+		"chrome": _mat(Color(0.86, 0.88, 0.9), 0.07, 1.0),
+		# Rubber is matte and slightly warm, not black plastic.
+		"tyre": _mat(Color(0.045, 0.044, 0.046), 0.95, 0.0),
+		"rim": _mat(Color(0.52, 0.53, 0.55), 0.16, 0.95),
 		"caliper": _mat(tuning.caliper_color, 0.36, 0.3),
 		"disc": _mat(Color(0.32, 0.33, 0.35), 0.42, 0.9),
 		"interior": _mat(Color(0.075, 0.075, 0.085), 0.9, 0.0),
@@ -682,6 +684,11 @@ func _build_rear() -> void:
 	kit.add_box("reverse", Vector3(hw * 0.34, floor_y + 0.22, zT - 0.14),
 		Vector3(0.10, 0.05, 0.02), Color.WHITE)
 
+	# Boot/tailgate shut line, so the rear panel reads as a separate pressing.
+	if _style() != "ute":
+		kit.add_box("trim", Vector3(0.0, belt + 0.005, zT - 0.52),
+			Vector3(hw * 1.66, 0.012, 0.016), Color.WHITE)
+
 	# Exhaust tips.
 	_add_exhausts(kit, zT, floor_y)
 
@@ -769,11 +776,15 @@ func _build_sides() -> void:
 	var kit := MeshKit.new()
 	kit.uv_scale = 0.5
 
-	# Wheel arch trims: continuous bands hugging each arch line.
+	# Wheel arch trims: continuous bands hugging each arch line, with a black
+	# shadow ring inside them so the tyre sits in an opening instead of being
+	# sliced off by a flat flank.
 	for wheel_z in [front_z, rear_z]:
 		for side in [-1.0, 1.0]:
 			_arch_band(kit, "trim", side * (hw + 0.004), rb, wheel_z,
 				arch * 0.88, arch * 1.03, -0.12, PI + 0.12, Color.WHITE)
+			_arch_band(kit, "under", side * (hw + 0.0055), rb, wheel_z,
+				arch * 0.76, arch * 0.885, -0.08, PI + 0.08, Color.WHITE)
 
 	# Door shut lines.
 	var cabin_start: float = float(spec.get("cabin_start", -0.4))

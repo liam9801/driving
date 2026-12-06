@@ -139,14 +139,26 @@ func _build() -> void:
 	var body_mat := StandardMaterial3D.new()
 	body_mat.albedo_color = Color(1, 1, 1)
 	body_mat.vertex_color_use_as_albedo = true
-	body_mat.metallic = 0.34
-	body_mat.roughness = 0.36
+	body_mat.vertex_color_is_srgb = true
+	body_mat.metallic = 0.45
+	body_mat.roughness = 0.3
+	# Edge highlight: cars in traffic need some shape at 20-40 m, where a flat
+	# shaded box otherwise reads as a grey brick.
+	body_mat.rim_enabled = true
+	body_mat.rim = 0.18
+	body_mat.rim_tint = 0.55
 	body_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
+	var trim_mat := StandardMaterial3D.new()
+	trim_mat.albedo_color = Color(0.075, 0.08, 0.085)
+	trim_mat.roughness = 0.72
+	trim_mat.metallic = 0.15
+	trim_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
 	var glass_mat := StandardMaterial3D.new()
-	glass_mat.albedo_color = Color(0.09, 0.13, 0.16, 0.72)
-	glass_mat.roughness = 0.06
-	glass_mat.metallic = 0.4
+	glass_mat.albedo_color = Color(0.08, 0.115, 0.14, 0.66)
+	glass_mat.roughness = 0.04
+	glass_mat.metallic = 0.55
 	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	glass_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
@@ -172,7 +184,7 @@ func _build() -> void:
 
 	var mats: Dictionary = {
 		"body": body_mat, "glass": glass_mat, "head": _head_mat,
-		"tail": _tail_mat, "ind": _ind_mat,
+		"tail": _tail_mat, "ind": _ind_mat, "trim": trim_mat,
 	}
 	var insts := kit.commit(self, mats, true, "TrafficMesh")
 	for mi in insts:
@@ -256,11 +268,11 @@ func _build_greenhouse(kit: MeshKit, interior: Vector3) -> void:
 			Vector3(float(side) * hw * 0.72, _roof - 0.02, z1 - 0.45), 0.06, colour.darkened(0.1))
 
 	# Driver silhouette, visible through the tinted glass.
-	kit.add_sphere("body", Vector3(-width * 0.17, _shoulder + 0.33, z0 + 0.62), 0.13,
+	kit.add_sphere("trim", Vector3(-width * 0.17, _shoulder + 0.33, z0 + 0.62), 0.13,
 		Color(0.13, 0.12, 0.11), 4, 6)
-	kit.add_box("body", Vector3(-width * 0.17, _shoulder + 0.16, z0 + 0.66),
+	kit.add_box("trim", Vector3(-width * 0.17, _shoulder + 0.16, z0 + 0.66),
 		Vector3(0.34, 0.34, 0.2), Color(0.16, 0.18, 0.2))
-	kit.add_sphere("body", Vector3(width * 0.19, _shoulder + 0.32, z0 + 0.6), 0.125,
+	kit.add_sphere("trim", Vector3(width * 0.19, _shoulder + 0.32, z0 + 0.6), 0.125,
 		Color(0.2, 0.17, 0.14), 4, 6)
 
 
@@ -270,13 +282,14 @@ func _build_details(kit: MeshKit, interior: Vector3) -> void:
 	var dark := Color(0.1, 0.11, 0.12)
 	var chrome := Color(0.62, 0.64, 0.66)
 
-	# Bumpers, grille, plate.
-	kit.add_box("body", Vector3(0, _sill + 0.16, hl + 0.02),
+	# Bumpers, grille, plate. Bumpers and arch trim are unpainted plastic, so
+	# they get their own matte material instead of inheriting the glossy paint.
+	kit.add_box("trim", Vector3(0, _sill + 0.16, hl + 0.02),
 		Vector3(width * 0.94, 0.24, 0.1), dark)
-	kit.add_box("body", Vector3(0, _sill + 0.2, -hl - 0.02),
+	kit.add_box("trim", Vector3(0, _sill + 0.2, -hl - 0.02),
 		Vector3(width * 0.94, 0.24, 0.1), dark)
-	kit.add_box("body", Vector3(0, _sill + 0.42, hl + 0.055),
-		Vector3(width * 0.52, 0.18, 0.06), Color(0.08, 0.08, 0.09))
+	kit.add_box("trim", Vector3(0, _sill + 0.42, hl + 0.055),
+		Vector3(width * 0.52, 0.18, 0.06), dark)
 	kit.add_box("body", Vector3(0, _sill + 0.3, hl + 0.07),
 		Vector3(0.42, 0.12, 0.03), Color(0.9, 0.9, 0.86))
 	kit.add_box("body", Vector3(0, _sill + 0.36, -hl - 0.06),
@@ -300,14 +313,14 @@ func _build_details(kit: MeshKit, interior: Vector3) -> void:
 			Vector3(0.12, 0.13, 0.07), Color(1, 1, 1))
 
 	# Exhaust, door handles, wheel-arch trim.
-	kit.add_cylinder("body", Vector3(hw * 0.5, _sill + 0.05, -hl - 0.06), 0.045, 0.045,
+	kit.add_cylinder("trim", Vector3(hw * 0.5, _sill + 0.05, -hl - 0.06), 0.045, 0.045,
 		0.16, chrome, 6, Vector3.BACK)
 	for side in [1.0, -1.0]:
 		for z in [_cabin_start + 0.5, _cabin_end - 0.4]:
 			kit.add_box("body", Vector3(float(side) * (hw + 0.015), _shoulder - 0.24, z),
 				Vector3(0.04, 0.05, 0.2), chrome)
 		for z in [-wheelbase * 0.5, wheelbase * 0.5]:
-			kit.add_box("body", Vector3(float(side) * (hw + 0.01), _sill + 0.28, z),
+			kit.add_box("trim", Vector3(float(side) * (hw + 0.01), _sill + 0.28, z),
 				Vector3(0.05, 0.1, wheel_radius * 2.3), dark)
 
 
@@ -349,8 +362,9 @@ func _build_wheels() -> void:
 	var wheel_mesh := _build_wheel_mesh()
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 0.55
-	mat.metallic = 0.2
+	mat.vertex_color_is_srgb = true
+	mat.roughness = 0.7
+	mat.metallic = 0.25
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	for i in 4:
 		var front: bool = i < 2

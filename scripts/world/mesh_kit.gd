@@ -12,9 +12,19 @@ var uv_scale: float = 0.25
 ## Applied to every vertex/normal emitted while set, so a whole house can be
 ## authored in local space and stamped at its real position and orientation.
 var xform: Transform3D = Transform3D.IDENTITY
+
+## Per-face brightness jitter, which breaks up the flat, single-colour walls
+## that merged vertex-coloured geometry otherwise produces.
+var shade_jitter: float = 0.0
+## Darkens geometry near the ground, standing in for the contact shadow and
+## grime that real buildings have at their base.
+var ground_shade: float = 0.0
+var shade_height: float = 2.2
+
 var _surfaces: Dictionary = {}
 var _tri_counts: Dictionary = {}
 var _mat_keys: Array[String] = []
+static var _texture_cache: Dictionary = {}
 
 
 func _surface(key: String) -> SurfaceTool:
@@ -35,13 +45,29 @@ func _emit(key: String, verts: Array[Vector3], normal: Vector3, color: Color) ->
 		n = n.normalized()
 	else:
 		n = Vector3.UP
+	var face := Color(color)
+	if shade_jitter > 0.0 and verts.size() >= 3:
+		var centroid: Vector3 = (verts[0] + verts[1] + verts[2]) / 3.0
+		var cell := Vector3i(floori(centroid.x * 1.7), floori(centroid.y * 1.7),
+			floori(centroid.z * 1.7))
+		var roll: float = float(hash(cell) % 1000) / 1000.0 - 0.5
+		var f: float = 1.0 + roll * 2.0 * shade_jitter
+		face = Color(face.r * f, face.g * f, face.b * f, face.a)
 	for v in verts:
 		var tv := xform * v
 		st.set_normal(n)
-		st.set_color(color)
+		st.set_color(_shade(face, tv))
 		st.set_uv(Vector2(tv.x, tv.z) * uv_scale)
 		st.add_vertex(tv)
 	_tri_counts[key] = int(_tri_counts.get(key, 0)) + 1
+
+
+func _shade(c: Color, p: Vector3) -> Color:
+	if ground_shade <= 0.0:
+		return c
+	var t: float = clampf(p.y / maxf(shade_height, 0.01), 0.0, 1.0)
+	var f: float = lerpf(1.0 - ground_shade, 1.0, t)
+	return Color(c.r * f, c.g * f, c.b * f, c.a)
 
 
 func triangle_count() -> int:
@@ -205,7 +231,7 @@ func _emit_raw(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, n: Vector3,
 	for v in [a, b, c] as Array[Vector3]:
 		var tv := xform * v
 		st.set_normal(tn)
-		st.set_color(color)
+		st.set_color(_shade(color, tv))
 		st.set_uv(Vector2(tv.x, tv.z) * uv_scale)
 		st.add_vertex(tv)
 
@@ -464,34 +490,41 @@ func commit(parent: Node3D, materials: Dictionary, cast_shadows: bool = true,
 
 
 ## Shared material set used by the world, houses, furniture and shops.
+##
+## Geometry carries its real colour per vertex, so the textures here are
+## near-white surface detail (brick courses, weatherboards, asphalt grain,
+## grass mottle) multiplied into that colour instead of replacing it.
 static func build_materials() -> Dictionary:
 	var mats: Dictionary = {}
-	mats["wall"] = _mat(Color(0.92, 0.9, 0.86), 0.85, false, false)
-	mats["brick"] = _mat(Color(0.72, 0.42, 0.32), 0.9, false, false)
-	mats["render"] = _mat(Color(0.95, 0.93, 0.88), 0.8, false, false)
-	mats["roof"] = _mat(Color(0.32, 0.32, 0.34), 0.75, false, false)
-	mats["roof_tile"] = _mat(Color(0.55, 0.25, 0.2), 0.8, false, false)
-	mats["trim"] = _mat(Color(1.0, 1.0, 1.0), 0.6, false, false)
-	mats["timber"] = _mat(Color(0.62, 0.47, 0.32), 0.85, false, false)
-	mats["glass"] = _mat(Color(0.42, 0.55, 0.62, 0.55), 0.08, true, true)
-	mats["metal"] = _mat(Color(0.62, 0.64, 0.68), 0.35, false, true)
-	mats["darkmetal"] = _mat(Color(0.18, 0.19, 0.21), 0.45, false, true)
-	mats["concrete"] = _mat(Color(0.66, 0.65, 0.62), 0.9, false, false)
-	mats["path"] = _mat(Color(0.7, 0.69, 0.66), 0.92, false, false)
-	mats["road"] = _mat(Color(0.24, 0.245, 0.26), 0.82, false, false)
-	mats["marking"] = _mat(Color(0.95, 0.95, 0.92), 0.7, false, false)
-	mats["marking_yellow"] = _mat(Color(0.92, 0.75, 0.2), 0.7, false, false)
-	mats["grass"] = _mat(Color(0.3, 0.46, 0.24), 0.95, false, false)
-	mats["sand"] = _mat(Color(0.83, 0.77, 0.62), 0.95, false, false)
-	mats["foliage"] = _mat(Color(0.24, 0.4, 0.2), 0.9, false, false)
-	mats["bark"] = _mat(Color(0.34, 0.27, 0.21), 0.95, false, false)
+	mats["brick"] = _textured(Color.WHITE, 0.92, false, "brick", 1.0)
+	mats["wall"] = _textured(Color.WHITE, 0.9, false, "stucco", 1.8)
+	mats["render"] = _textured(Color.WHITE, 0.9, false, "stucco", 1.6)
+	mats["roof"] = _textured(Color.WHITE, 0.86, false, "roofmetal", 0.9)
+	mats["roof_tile"] = _textured(Color.WHITE, 0.9, false, "rooftile", 0.8)
+	mats["trim"] = _mat(Color(0.98, 0.97, 0.95), 0.62, false, false)
+	mats["timber"] = _textured(Color.WHITE, 0.9, false, "wood", 1.2)
+	mats["glass"] = _mat(Color(1.0, 1.0, 1.0, 0.9), 0.06, true, true)
+	# Curtains and interior lights behind some windows: a warm glow that reads
+	# as a lived-in building at dusk instead of a grid of black rectangles.
+	mats["glass_lit"] = _mat_emit(Color(0.80, 0.72, 0.55), Color(1.0, 0.84, 0.58), 0.5)
+	mats["metal"] = _textured(Color.WHITE, 0.42, true, "brushed", 1.0)
+	mats["darkmetal"] = _mat(Color(0.55, 0.57, 0.60), 0.5, false, true)
+	mats["concrete"] = _textured(Color.WHITE, 0.9, false, "concrete", 1.6)
+	mats["path"] = _textured(Color(0.72, 0.71, 0.68), 0.92, false, "concrete", 1.4)
+	mats["road"] = _mat(Color(0.30, 0.31, 0.33), 0.9, false, false)
+	mats["marking"] = _mat(Color(0.95, 0.95, 0.92), 0.75, false, false)
+	mats["marking_yellow"] = _mat(Color(0.92, 0.75, 0.2), 0.75, false, false)
+	mats["grass"] = _textured(Color.WHITE, 0.95, false, "grass", 0.45)
+	mats["sand"] = _textured(Color(0.86, 0.81, 0.68), 0.95, false, "sand", 0.8)
+	mats["foliage"] = _textured(Color.WHITE, 0.92, false, "foliage", 0.9)
+	mats["bark"] = _textured(Color.WHITE, 0.95, false, "bark", 0.9)
 	mats["sign"] = _mat(Color(0.95, 0.95, 0.95), 0.5, false, false)
 	mats["emissive"] = _mat_emit(Color(1.0, 0.92, 0.72), Color(1.0, 0.86, 0.62), 3.0)
 	mats["emissive_red"] = _mat_emit(Color(0.6, 0.05, 0.05), Color(1.0, 0.1, 0.08), 2.4)
 	mats["emissive_green"] = _mat_emit(Color(0.05, 0.4, 0.15), Color(0.15, 1.0, 0.35), 2.2)
 	mats["water"] = _mat(Color(0.13, 0.31, 0.4, 0.86), 0.06, true, false)
-	mats["rust"] = _mat(Color(0.45, 0.3, 0.22), 0.9, false, false)
-	mats["fabric"] = _mat(Color(0.85, 0.85, 0.82), 0.95, false, false)
+	mats["rust"] = _textured(Color.WHITE, 0.9, false, "rust", 1.0)
+	mats["fabric"] = _textured(Color.WHITE, 0.95, false, "fabric", 1.5)
 	return mats
 
 
@@ -501,13 +534,95 @@ static func _mat(albedo: Color, roughness: float, transparent: bool,
 	m.albedo_color = albedo
 	m.roughness = roughness
 	m.vertex_color_use_as_albedo = true
+	# The palettes in the builders are authored as display (sRGB) colours.
+	m.vertex_color_is_srgb = true
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	if metallic:
 		m.metallic = 0.55
 	if transparent:
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		m.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
+		m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_OPAQUE_ONLY
 	return m
+
+
+static func _textured(albedo: Color, roughness: float, metallic: bool, kind: String,
+		scale: float) -> StandardMaterial3D:
+	var m := _mat(albedo, roughness, false, metallic)
+	m.albedo_texture = _surface_texture(kind)
+	m.albedo_texture_force_srgb = true
+	# World-space triplanar projection: merged building shells have no usable
+	# UVs of their own, and this keeps the grain consistent across every chunk.
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3(scale, scale, scale)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return m
+
+
+static func _surface_texture(kind: String) -> ImageTexture:
+	if _texture_cache.has(kind):
+		return _texture_cache[kind] as ImageTexture
+	var tex := _make_texture(kind)
+	_texture_cache[kind] = tex
+	return tex
+
+
+## Small, tileable, near-white detail maps generated once at start-up. Average
+## brightness stays close to 1 so the vertex colours remain the real colour.
+static func _make_texture(kind: String) -> ImageTexture:
+	var size := 128
+	var img := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(kind)
+	for y in size:
+		for x in size:
+			var v := 0.95
+			if kind == "brick":
+				var row := int(float(y) / 16.0)
+				var offset := 0 if row % 2 == 0 else 16
+				var mx := (x + offset) % 32
+				if y % 16 < 2 or mx < 2:
+					v = 1.02
+				else:
+					var cell := Vector2i(int(float(x) / 32.0), row)
+					v = 0.82 + float(hash(cell) % 1000) / 1000.0 * 0.20
+				v += (rng.randf() - 0.5) * 0.05
+			elif kind == "stucco":
+				v = 0.94 + rng.randf() * 0.07
+				if rng.randf() < 0.02:
+					v *= 0.9
+			elif kind == "roofmetal":
+				v = 0.84 if x % 16 < 2 else 0.97 + rng.randf() * 0.05
+			elif kind == "rooftile":
+				var row2 := int(float(y) / 14.0)
+				v = 0.82 if y % 14 < 2 else 0.9 + float(hash(Vector2i(int(float(x) / 18.0), row2)) % 100) / 100.0 * 0.14
+			elif kind == "concrete":
+				v = 0.91 + rng.randf() * 0.1
+				if x % 64 < 1 or y % 64 < 1:
+					v *= 0.9
+			elif kind == "grass":
+				var patch := float(hash(Vector2i(int(float(x) / 16.0), int(float(y) / 16.0))) % 100) / 100.0
+				v = 0.78 + patch * 0.20 + rng.randf() * 0.1
+			elif kind == "foliage":
+				v = 0.72 + rng.randf() * 0.36
+			elif kind == "bark":
+				v = 0.86 + sin(float(x) * 0.7 + sin(float(y) * 0.12) * 2.0) * 0.07 + rng.randf() * 0.05
+			elif kind == "wood":
+				v = 0.88 + sin(float(y) * 0.55 + sin(float(x) * 0.13) * 3.0) * 0.06 + rng.randf() * 0.04
+			elif kind == "brushed":
+				v = 0.93 + sin(float(y) * 1.7) * 0.02 + rng.randf() * 0.05
+			elif kind == "fabric":
+				var weave := (int(float(x) / 4.0) + int(float(y) / 4.0)) % 2
+				v = (0.99 if weave == 0 else 0.95) + rng.randf() * 0.02
+			elif kind == "sand":
+				v = 0.9 + rng.randf() * 0.12
+			elif kind == "rust":
+				v = 0.8 + rng.randf() * 0.3
+			v = clampf(v, 0.5, 1.15)
+			img.set_pixel(x, y, Color(v, v, v))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
 
 
 static func _mat_emit(albedo: Color, emission: Color, energy: float) -> StandardMaterial3D:

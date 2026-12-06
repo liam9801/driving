@@ -13,7 +13,8 @@ var spec_id: String = "hatch_euro"
 var waypoint: Vector3 = Vector3.ZERO
 var waypoint_label: String = ""
 var has_waypoint: bool = false
-var day_time: float = 17.4
+## Mid-afternoon: high sun, blue sky. The day cycle advances from here.
+var day_time: float = 15.5
 var player_name: String = "Driver"
 var best_top_speed: float = 0.0
 

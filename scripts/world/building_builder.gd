@@ -76,6 +76,11 @@ func _build_one(world: WorldBuilder, b: Dictionary, seed_index: int) -> void:
 	var yaw: float = obb["yaw"]
 	var basis := Basis(Vector3.UP, -yaw)
 	kit.xform = Transform3D(basis, Vector3(centroid.x, 0.0, centroid.y))
+	# Facade life: a hint of grime at the base and a few percent variation per
+	# face, so a brick wall is not one flat slab of colour.
+	kit.ground_shade = 0.22
+	kit.shade_height = 2.4
+	kit.shade_jitter = 0.05
 
 	var size: Vector2 = obb["size"]
 	var height: float = clampf(float(b["height"]), 2.4, 48.0)
@@ -148,10 +153,15 @@ func _build_one(world: WorldBuilder, b: Dictionary, seed_index: int) -> void:
 			else:
 				_simple_front(kit, size, wall_height, wall_col, fac, style, rng)
 
+	if detail and style not in ["warehouse", "outbuilding"]:
+		_facade_relief(kit, size, wall_height, wall_col, fac, style)
+
 	# Collider (one box per building) and the front fence's collider.
 	var world_center := Vector3(centroid.x, height * 0.5, centroid.y)
 	world.add_collider(world_center, Vector3(size.x, height, size.y), basis)
 	kit.xform = Transform3D.IDENTITY
+	kit.ground_shade = 0.0
+	kit.shade_jitter = 0.0
 
 
 ## Cheap facade for the outer districts: windows and a door, no veranda, fence,
@@ -182,6 +192,44 @@ func _simple_front(kit: MeshKit, size: Vector2, wall_height: float, wall_col: Co
 	else:
 		var dp := _facade_point(size, fac, -frontage * 0.28, 1.05)
 		_door(kit, dp, right, normal, 0.95, 2.1)
+
+
+## Gutter, fascia, downpipes and party-wall pilasters: the small relief details
+## that stop a frontage reading as a flat coloured rectangle. Roughly 70 extra
+## triangles per building, only in the walk-up-and-look district.
+func _facade_relief(kit: MeshKit, size: Vector2, wall_height: float, wall_col: Color,
+		fac: Dictionary, style: String) -> void:
+	var normal := _facade_normal(fac)
+	var right := _facade_right(fac)
+	var frontage: float = size.y if int(fac["axis"]) == 0 else size.x
+	if frontage < 2.6:
+		return
+	var base := _facade_point(size, fac, 0.0, 0.0)
+	var metal := Color(0.30, 0.31, 0.33)
+	var a := base + right * (-frontage * 0.5) + normal * 0.04
+	var b := base + right * (frontage * 0.5) + normal * 0.04
+	# Fascia board under the eave and the gutter sitting on it.
+	kit.add_beam("trim", Vector3(a.x, wall_height - 0.12, a.z), Vector3(b.x, wall_height - 0.12, b.z),
+		0.20, wall_col.lightened(0.12), 0.07)
+	kit.add_beam("metal", Vector3(a.x, wall_height + 0.02, a.z) + normal * 0.10,
+		Vector3(b.x, wall_height + 0.02, b.z) + normal * 0.10, 0.13, metal, 0.11)
+	# Downpipes at each end of the frontage.
+	for side in SIDES:
+		var p := base + right * (side * frontage * 0.46) + normal * 0.11
+		kit.add_cylinder("metal", Vector3(p.x, 0.0, p.z), 0.055, 0.055,
+			maxf(wall_height - 0.25, 2.0), metal.darkened(0.1), 5, Vector3.UP, false)
+	# Terraces read as separate houses because of the party-wall strips.
+	if style in ["terrace", "semidetached"]:
+		for side in SIDES:
+			var c := base + right * (side * frontage * 0.47) + normal * 0.05
+			kit.add_box_basis("brick", Vector3(c.x, wall_height * 0.5, c.z),
+				Vector3(0.16, wall_height, 0.16), wall_col.lightened(0.05),
+				Basis(right, Vector3.UP, normal))
+	# A string course between floors on two-storey shopfronts and houses.
+	if wall_height > 5.6 and style in ["house", "terrace", "shop", "semidetached"]:
+		var y := 3.05
+		kit.add_beam("trim", Vector3(a.x, y, a.z), Vector3(b.x, y, b.z), 0.10,
+			wall_col.lightened(0.14), 0.07)
 
 
 func _house_roof(kit: MeshKit, size: Vector2, wall_height: float, rise: float,
@@ -514,7 +562,7 @@ func _window(kit: MeshKit, origin: Vector3, right: Vector3, up: Vector3, normal:
 	_panel(kit, origin, right, up, w, h, normal, frame_col.darkened(0.18), "trim")
 	var lit := glass_col == GLASS_LIT
 	_panel(kit, origin + normal * 0.035, right, up, w * 0.86, h * 0.86, normal,
-		glass_col if not lit else glass_col, "glass")
+		glass_col, "glass_lit" if lit else "glass")
 	if cols > 1:
 		for i in range(1, cols):
 			var t: float = float(i) / float(cols) - 0.5

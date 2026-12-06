@@ -15,7 +15,7 @@ of the suburb.
   `res://scenes/main/port_melbourne_world.tscn` (`run/main_scene` in `project.godot`).
 - **Desktop:** `godot --path .` (4.7 or newer).
 - First load bakes the 2048² address-map texture and generates the world in 500 m chunks
-  behind a loading overlay. The full survey is large (≈4.8 M triangles), so give it a few
+  behind a loading overlay. The full survey is large (≈5.1 M triangles), so give it a few
   tens of seconds on an iPad; districts beyond the fog are culled, and the outer suburbs
   are generated at a lighter level of detail.
 
@@ -41,7 +41,19 @@ signposted OSM `maxspeed` where one is tagged), street lights, trees, pier bolla
 buildings generated from real footprints: Victorian terrace rows with verandas and
 ironwork, semi-detached houses, townhouses, Bay St shopfronts with awnings, waterfront
 apartments with balconies, warehouses in the industrial south, and the South Melbourne /
-Albert Park blocks on the way to MSAC.
+Albert Park blocks on the way to MSAC. Frontages get gutters, fascia boards, downpipes,
+party-wall strips and a string course between floors.
+
+**Light and surface** — a clear-sky afternoon: a compact sun disc, prefiltered sky
+reflections, soft long shadows from a 1.1° sun, and a cool skylight fill from the opposite
+side that lifts shaded walls. Haze is distance fog (from 90 m out) plus a thin ground layer
+instead of one global exponential wash, so nearby brickwork keeps its colour. Buildings,
+roads, paths, grass, roofs and timber carry tileable detail maps generated at start-up
+(brick courses, render grain, roof ribs, grass mottle, timber grain) projected triplanar in
+world space, over sRGB-correct vertex colours with per-face variation, a grime gradient at
+the base, and lit windows that glow warm at dusk. Cars get clear-coated paint, tinted
+glass you can see the cabin through, matte rubber, polished rims, a dark arch gap around
+each wheel and unpainted-plastic bumpers on traffic.
 
 **Parks from their real outlines** — all 660 open spaces in the survey (parks, reserves,
 ovals, gardens, playgrounds, golf courses, cemeteries, bushland; 662 baked polygons
@@ -135,9 +147,10 @@ godot --headless --path . --script res://tools/dump_map.gd   # optional map prev
 godot --headless --path . -- --smoke-test
 ```
 
-41 checks: world build, real data counts, 600+ baked open spaces, park surfaces and trees
+46 checks: world build, real data counts, 600+ baked open spaces, park surfaces and trees
 built from real outlines, Albert Park's relation polygon, shoreline walls, building name
-labels, building identification line, bay water mesh, five workshops, car on its wheels, throttle → speed, left steering
+labels, building identification line, bay water mesh, sun and sky-fill lighting, distance
+fog, generated wall and grass detail maps, five workshops, car on its wheels, throttle → speed, left steering
 actually turns left, map open releases the throttle, camera cycling, map open/search/
 waypoint/route, workshop open/apply/close, routes to 139 Cruikshank St and MSAC,
 turn-by-turn text and minimap route/next-turn marker, 46 traffic cars and a knocked-over

@@ -345,6 +345,24 @@ func _smoke_test() -> void:
 	check.call(bay != null and (bay as MeshInstance3D).mesh != null, "bay water mesh built")
 	check.call(vehicle != null and vehicle.is_inside_tree(), "player car spawned")
 
+	# --- Lighting, haze and surface detail -----------------------------------
+	var env_e: Environment = null
+	if day != null and day.env != null:
+		env_e = day.env.environment
+	check.call(day != null and day.sun != null and day.sun.light_energy > 0.2, "sun lights the scene")
+	check.call(day != null and day.fill != null and day.fill.light_energy > 0.0,
+		"sky fill light lifts shaded walls")
+	check.call(env_e != null and env_e.fog_mode == Environment.FOG_MODE_DEPTH
+		and env_e.fog_depth_end > 800.0, "haze is distance fog, not a global wash")
+	var brick_mat = world.materials.get("brick")
+	check.call(brick_mat is StandardMaterial3D
+		and (brick_mat as StandardMaterial3D).albedo_texture != null,
+		"walls carry generated brick detail")
+	var grass_mat = world.materials.get("grass")
+	check.call(grass_mat is StandardMaterial3D
+		and (grass_mat as StandardMaterial3D).albedo_texture != null,
+		"grass and park surfaces carry ground detail")
+
 	for i in 8:
 		await get_tree().physics_frame
 	check.call(vehicle.wheel_contact >= 2, "wheels on the ground")
