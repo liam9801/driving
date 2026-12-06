@@ -20,9 +20,12 @@ import os
 import sys
 import xml.etree.ElementTree as ET
 
-SOUTH, WEST, NORTH, EAST = -37.8520, 144.8980, -37.8120, 144.9440
-LAT0 = (SOUTH + NORTH) / 2.0
-LON0 = (WEST + EAST) / 2.0
+# The survey window now reaches Albert Park and MSAC. The projection origin is
+# pinned to the original Port Melbourne centre so every baked coordinate the
+# world already uses stays exactly where it was.
+SOUTH, WEST, NORTH, EAST = -37.8520, 144.8980, -37.8120, 144.9800
+LAT0 = -37.8320
+LON0 = 144.9210
 M_LAT = 110574.0
 M_LON = 111320.0 * math.cos(math.radians(LAT0))
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

@@ -305,8 +305,21 @@ func _place_vehicle(v: TrafficVehicle) -> void:
 		v.set_paused(true)
 		return
 	var player := _player_position()
+	# Prefer lanes around the player, so the streets the player is actually on
+	# read as busy instead of the 46 cars scattering across 7 km of survey.
+	var pool: Array[Dictionary] = []
+	for lane in _lanes:
+		var lp: PackedVector3Array = lane.get("points", PackedVector3Array())
+		if lp.size() < 3:
+			continue
+		var mid: Vector3 = lp[lp.size() / 2]
+		var md: float = Vector2(mid.x - player.x, mid.z - player.z).length()
+		if md > 35.0 and md < 380.0:
+			pool.append(lane)
+	if pool.is_empty():
+		pool = _lanes
 	for attempt in 40:
-		var lane: Dictionary = _lanes[_rng.randi_range(0, _lanes.size() - 1)]
+		var lane: Dictionary = pool[_rng.randi_range(0, pool.size() - 1)]
 		var pts: PackedVector3Array = lane.get("points", PackedVector3Array())
 		if pts.size() < 3:
 			continue

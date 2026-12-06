@@ -15,6 +15,8 @@ var lanes: Array[Dictionary] = []
 var junctions: Array[Dictionary] = []
 var astar: AStar3D = AStar3D.new()
 var _node_ids: Dictionary = {}
+## Street name per welded node pair, so routing can say "turn onto Liardet St".
+var _edge_name: Dictionary = {}
 var _degrees: PackedInt32Array = PackedInt32Array()
 var _incident: Array[Array] = []
 var bounds: Rect2 = Rect2()
@@ -64,6 +66,7 @@ func build(streets: Array[Dictionary]) -> void:
 				continue
 			edges.append({"a": a, "b": b, "name": name, "kind": kind,
 				"width": width, "oneway": oneway})
+			_edge_name[_pair_key(a, b)] = name
 			astar.connect_points(a, b, false)
 			if not oneway:
 				astar.connect_points(b, a, false)
@@ -220,6 +223,41 @@ func nearest_node_fast(p: Vector3, search_radius: float = 60.0) -> int:
 	if best >= 0:
 		return best
 	return nearest_node(p)
+
+
+static func _pair_key(a: int, b: int) -> String:
+	return "%d_%d" % [mini(a, b), maxi(a, b)]
+
+
+## Route plus the street name of every segment, for turn-by-turn guidance.
+func route_legs(from: Vector3, to: Vector3) -> Dictionary:
+	var pts := PackedVector3Array()
+	var names := PackedStringArray()
+	if nodes.is_empty():
+		return {"points": pts, "names": names}
+	var a := nearest_node_fast(from, 120.0)
+	var b := nearest_node_fast(to, 120.0)
+	if a < 0 or b < 0:
+		return {"points": pts, "names": names}
+	if a == b:
+		pts.append(nodes[a])
+		pts.append(nodes[b])
+		names.append("")
+		return {"points": pts, "names": names}
+	var path := astar.get_id_path(a, b)
+	if path.is_empty():
+		pts.append(from)
+		pts.append(to)
+		names.append("")
+		return {"points": pts, "names": names}
+	for id in path:
+		pts.append(astar.get_point_position(int(id)))
+	for i in range(path.size() - 1):
+		names.append(str(_edge_name.get(_pair_key(int(path[i]), int(path[i + 1])), "")))
+	if pts.size() > 1:
+		pts[0] = Vector3(from.x, 0.0, from.z)
+		pts[pts.size() - 1] = Vector3(to.x, 0.0, to.z)
+	return {"points": pts, "names": names}
 
 
 func route(from: Vector3, to: Vector3) -> PackedVector3Array:

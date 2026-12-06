@@ -17,7 +17,9 @@ const META_PATH := "res://data/port_melbourne_meta.json"
 ## Port Melbourne blocks are ~30 m deep; the map is a touch wider than the
 ## 3207 boundary so the beach and Fishermans Bend read properly.
 const MAP_MIN := Vector2(-2150.0, -2380.0)
-const MAP_MAX := Vector2(2150.0, 2050.0)
+## East edge now reaches Aughtie Drive and MSAC in Albert Park, so the GPS can
+## route out of 3207 the way a real Port Melbourne driver would.
+const MAP_MAX := Vector2(5250.0, 2300.0)
 
 const STREET_SPEEDS: Dictionary = {
 	"Bay Street": 40,
@@ -44,6 +46,15 @@ const STREET_SPEEDS: Dictionary = {
 	"Ross Street": 40,
 	"The Boulevard": 40,
 	"Garden City Reserve": 20,
+	"Cruikshank Street": 40,
+	"Little Cruikshank Street": 30,
+	"Aughtie Drive": 40,
+	"Albert Road": 60,
+	"Montague Street": 60,
+	"City Road": 60,
+	"Ferrars Street": 40,
+	"Kerferd Road": 40,
+	"Canterbury Road": 50,
 }
 
 ## Feature streets get bespoke furniture/colour treatment.
@@ -628,18 +639,60 @@ static func to_world(lat: float, lon: float) -> Vector2:
 
 
 ## Nearest point on any street centreline (used for shop frontages and GPS).
-static func nearest_street_point(p: Vector2) -> Vector2:
-	ensure_loaded()
-	var best := p
-	var best_d := 1e20
+## 40 m bucket index of the street network. Every house asks which street it is
+## on, and with 14k ways a brute-force scan made the building pass take minutes.
+static var _seg_a: PackedVector2Array = PackedVector2Array()
+static var _seg_b: PackedVector2Array = PackedVector2Array()
+static var _seg_cells: Dictionary = {}
+
+
+static func _ensure_segment_index() -> void:
+	if not _seg_cells.is_empty():
+		return
 	for s in _streets:
 		var pts: PackedVector2Array = s["pts"]
 		for i in range(pts.size() - 1):
-			var q := Geometry2D.get_closest_point_to_segment(p, pts[i], pts[i + 1])
-			var d := p.distance_squared_to(q)
-			if d < best_d:
-				best_d = d
-				best = q
+			var a: Vector2 = pts[i]
+			var b: Vector2 = pts[i + 1]
+			var idx := _seg_a.size()
+			_seg_a.append(a)
+			_seg_b.append(b)
+			var steps: int = maxi(1, int(a.distance_to(b) / 24.0))
+			var last := Vector2i(2147483647, 2147483647)
+			for k in range(steps + 1):
+				var q := a.lerp(b, float(k) / float(steps))
+				var key := Vector2i(int(floor(q.x / 40.0)), int(floor(q.y / 40.0)))
+				if key == last:
+					continue
+				last = key
+				var arr: PackedInt32Array = _seg_cells.get(key, PackedInt32Array())
+				arr.append(idx)
+				_seg_cells[key] = arr
+
+
+static func nearest_street_point(p: Vector2) -> Vector2:
+	ensure_loaded()
+	_ensure_segment_index()
+	if _seg_cells.is_empty():
+		return p
+	var best := p
+	var best_d := 1e20
+	var cx := int(floor(p.x / 40.0))
+	var cy := int(floor(p.y / 40.0))
+	for ring in 6:
+		for dx in range(-ring, ring + 1):
+			for dy in range(-ring, ring + 1):
+				if maxi(absi(dx), absi(dy)) != ring:
+					continue
+				var arr: PackedInt32Array = _seg_cells.get(Vector2i(cx + dx, cy + dy), PackedInt32Array())
+				for idx in arr:
+					var q := Geometry2D.get_closest_point_to_segment(p, _seg_a[idx], _seg_b[idx])
+					var d := p.distance_squared_to(q)
+					if d < best_d:
+						best_d = d
+						best = q
+		if ring >= 1 and best_d < 1e19 and best_d <= float(ring * 40) * float(ring * 40):
+			break
 	return best
 
 

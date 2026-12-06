@@ -3,17 +3,21 @@
 A full-detail, single-scene driving sandbox set in **Port Melbourne, VIC 3207**, built for
 **Xogot on iPadOS** (Godot 4.7 Mobile renderer, typed GDScript only).
 
-The whole suburb is generated at runtime from OpenStreetMap-derived data: **4,813 real
-building footprints with real street numbers, 4,117 street ways, 2,028 traffic lanes,
-568 intersections, the real coastline, piers and reserves**.
+The world is generated at runtime from OpenStreetMap-derived data: **14,770 real building
+footprints with real street numbers, 14,011 street ways, 5,976 traffic lanes, 2,098
+intersections, the real coastline, the piers and reserves**, plus the streets east through
+South Melbourne and around **Albert Park Lake to MSAC** so the GPS can actually route out
+of the suburb.
 
 ## Run it
 
 - **Xogot / Godot editor:** open the project folder and press Play. The main scene is
   `res://scenes/main/port_melbourne_world.tscn` (`run/main_scene` in `project.godot`).
 - **Desktop:** `godot --path .` (4.7 or newer).
-- First load bakes the map texture and builds the world in 500 m chunks behind a loading
-  overlay (about 3–6 s on an iPad, ~1.5 s on desktop).
+- First load bakes the 2048² address-map texture and generates the world in 500 m chunks
+  behind a loading overlay. The full survey is large (≈4.8 M triangles), so give it a few
+  tens of seconds on an iPad; districts beyond the fog are culled, and the outer suburbs
+  are generated at a lighter level of detail.
 
 ### Controls
 
@@ -23,7 +27,7 @@ building footprints with real street numbers, 4,117 street ways, 2,028 traffic l
 | Throttle / brake | pedals | `W` / `S` | RT / LT |
 | Handbrake | handbrake button | `Space` | B |
 | Camera (Chase → Hood → Interior) | camera button | `C` / `V` | Y |
-| Map | map button | `M` / `Tab` | Back |
+| Map & directions | map button | `M` / `Tab` | Back |
 | Lights | — | `L` | LB |
 | Respawn | — | `R` | R3 |
 | Indicators | — | `Q` / `.` | D-pad ↑ / ↓ |
@@ -31,24 +35,36 @@ building footprints with real street numbers, 4,117 street ways, 2,028 traffic l
 
 ## What's in it
 
-**World** — terrain following the real shoreline, asphalt with lane markings and tram
-rails, kerbs, crossings, street name and speed signs, street lights, trees, Pier bollards,
-and buildings generated from real footprints: Victorian terrace rows with verandas and
-ironwork, semi-detached houses, modern townhouses, Bay St shopfronts with awnings,
-waterfront apartments with balconies, and warehouse bays in the industrial south.
+**World** — terrain following the real shoreline, Albert Park Lake as water, asphalt with
+lane markings and tram rails, kerbs, crossings, street name and speed signs, street lights,
+trees, pier bollards, and buildings generated from real footprints: Victorian terrace rows
+with verandas and ironwork, semi-detached houses, townhouses, Bay St shopfronts with
+awnings, waterfront apartments with balconies, warehouses in the industrial south, and the
+South Melbourne / Albert Park blocks on the way to MSAC.
 
-**Address map** — `M` opens a full-screen map baked from the same data (streets, building
-footprints, reserves, water, piers) with a live "you are here" marker, search across every
-street, address, landmark and workshop, and tap-to-set a 3D GPS waypoint with an on-road
-route line and distance readout. A minimap sits in the HUD corner.
+**GPS with directions** — the minimap and the full-screen map both draw the live on-road
+route, and the HUD shows a GTA-style turn card: a drawn arrow, "Turn right onto Liardet
+Street", and the distance to the corner. Destination markers stay on the map and in 3D, and
+arriving at the pin clears the guidance with a toast.
+
+**Destinations** — the map's default list starts with **139 Cruikshank St, Port Melbourne**
+and **MSAC — Aughtie Dr, Albert Park**, plus the five workshops and the suburb's landmarks.
+Search ("139 cruikshank", "msac", "station pier", "226 bay") reaches every street, house
+number, reserve and pier.
+
+**Address map** — `M` opens a 2048² map baked from the same data (streets, building
+footprints, reserves, the lake, water, piers) with a live "you are here" marker, pinch/scroll
+zoom, and tap-to-set a waypoint with an on-road route line.
 
 **Driving** — four-wheel raycast suspension with independent springs and dampers, weight
-transfer, progressive tyre grip and drift, skid marks, multi-gear automatic with torque
+transfer, progressive tyre grip and drift, skid marks, multi-gear automatic with a torque
 curve and shift logic, headlights, brake/reverse lights and indicators. Three cameras.
+Steering matches the car's own axis (left locks left), opening the map releases the
+throttle, and workshop bays have a short re-entry cooldown after a respawn or exit.
 
-**Traffic** — ambient cars and trucks follow the real lane graph, obey per-intersection
-signal phases, keep distance from the car ahead and from the player. Traffic lights are
-physics bodies: hit one and it topples.
+**Traffic** — 46 ambient cars and utes follow the real lane graph, spawn on the lanes around
+the player, obey per-intersection signal phases, keep distance from the car ahead and from
+the player. Traffic lights are physics bodies: hit one and it topples.
 
 **Workshops** — five shops at real addresses (Sandridge Performance Centre, 226 Bay St;
 Ingles Street Motorsport, 45 Ingles St; Beacon Cove Prestige, 118 Beach St; Plummer Street
@@ -64,29 +80,32 @@ to the physics tuning.
 
 ```
 scenes/main/port_melbourne_world.tscn   root scene (Lighting/World/Traffic/Vehicle/UI)
-scripts/main/main.gd                    build sequence, spawn, shops, waypoints, input
+scripts/main/main.gd                    build sequence, spawn, shops, route/turn guidance
 scripts/data/port_melbourne_data.gd     dataset loader, address index, search, workshops
 scripts/data/street_graph.gd            lane graph, intersections, routing
-scripts/world/*.gd                      terrain, roads, buildings, furniture, landmarks
+scripts/world/*.gd                      terrain, lake, roads, buildings, furniture, landmarks
 scripts/core/*.gd                       vehicle controller, camera rig, skid marks, traffic
 scripts/cars/car_model_builder.gd       five multi-part car bodies
-ui/*.gd                                 HUD, minimap, address map, workshop UI, touch input
+ui/*.gd                                 HUD, nav card, minimap, address map, workshop, touch
 shaders/*.gdshader                      asphalt, water, car paint
-data/*.json                             baked Port Melbourne dataset
+data/*.json                             baked survey dataset (Albert Park / MSAC included)
+data/map_preview.png                    exported address-map texture for eyeballing
 tools/*.py                              OSM fetch + bake pipeline
+tools/dump_map.gd                       headless map preview export
 ```
 
 ## Data
 
-Street, building, address, coastline and reserve geometry is derived from
+Street, building, address, coastline, lake and reserve geometry is derived from
 **OpenStreetMap** (© OpenStreetMap contributors, **ODbL 1.0**). The baked JSON in `data/`
 is a derivative database and is distributed under the same licence.
 
 Regenerate with:
 
 ```bash
-python3 tools/fetch_osm_tiles.py   # downloads tiles into data/osm_cache (git-ignored)
+python3 tools/fetch_osm_api.py     # downloads 0.008° tiles into data/osm_cache (git-ignored)
 python3 tools/bake_osm.py          # writes data/port_melbourne_*.json
+godot --headless --path . --script res://tools/dump_map.gd   # optional map preview
 ```
 
 ## Self-test
@@ -95,7 +114,9 @@ python3 tools/bake_osm.py          # writes data/port_melbourne_*.json
 godot --headless --path . -- --smoke-test
 ```
 
-22 checks: world build, real data counts, bay water mesh, five workshops, car on its
-wheels, throttle → speed, camera cycling, map open/search/waypoint/route, workshop
-open/apply/close, traffic vehicles and a knocked-over signal, HUD and minimap. Exits
-non-zero on failure.
+34 checks: world build, real data counts, bay water mesh, five workshops, car on its
+wheels, throttle → speed, left steering actually turns left, map open releases the
+throttle, camera cycling, map open/search/waypoint/route, workshop open/apply/close,
+routes to 139 Cruikshank St and MSAC, turn-by-turn text and minimap route/next-turn
+marker, 46 traffic cars and a knocked-over signal, HUD and minimap. Exits non-zero on
+failure.

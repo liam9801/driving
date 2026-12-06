@@ -208,6 +208,19 @@ func _cycle_time() -> void:
 
 func _default_entries() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
+	# The two places players ask for by name: 139 Cruikshank St and MSAC.
+	for hit in PortMelbourneData.search("139 Cruikshank", 8):
+		if str(hit.get("house", "")) == "139" and str(hit.get("street", "")) == "Cruikshank Street":
+			var cruik: Dictionary = hit.duplicate()
+			cruik["label"] = "139 Cruikshank St, Port Melbourne"
+			out.append(cruik)
+			break
+	var msac := _find_landmark("Melbourne Sports and Aquatic Centre")
+	if not msac.is_empty():
+		var m: Dictionary = msac.duplicate()
+		m["label"] = "MSAC — Aughtie Dr, Albert Park"
+		m["kind"] = "landmark"
+		out.append(m)
 	for shop in PortMelbourneData.auto_shops():
 		var d: Dictionary = shop.duplicate()
 		d["label"] = "%s — %s" % [shop["name"], shop["address"]]
@@ -259,6 +272,13 @@ func _on_search_changed(text: String) -> void:
 	var entries: Array[Dictionary] = []
 	if text.strip_edges().length() >= 1:
 		entries = PortMelbourneData.search(text, 60)
+		if text.to_lower().contains("msac"):
+			var msac := _find_landmark("Melbourne Sports and Aquatic Centre")
+			if not msac.is_empty():
+				var m: Dictionary = msac.duplicate()
+				m["label"] = "MSAC — Aughtie Dr, Albert Park"
+				m["kind"] = "landmark"
+				entries.push_front(m)
 	else:
 		entries = _default_entries()
 	_populate(entries)

@@ -18,9 +18,14 @@ var _waypoint_node: Node3D
 var _waypoint_label: Label3D
 var _route_mesh: MeshInstance3D
 var _shop_open: bool = false
+var _shop_cooldown: float = 0.0
 var _active_shop: Dictionary = {}
 var _top_speed: float = 0.0
 var _elapsed: float = 0.0
+var _nav_path: PackedVector3Array = PackedVector3Array()
+var _nav_names: PackedStringArray = PackedStringArray()
+var _nav_timer: float = 0.0
+var _nav_arrived: bool = false
 
 
 func _ready() -> void:
@@ -97,7 +102,7 @@ func _spawn_traffic() -> void:
 	traffic = TrafficManager.new()
 	traffic.name = "AmbientTraffic"
 	_node("Traffic").add_child(traffic)
-	traffic.setup(world.graph, 26)
+	traffic.setup(world.graph, 46)
 
 
 func _build_ui() -> void:
@@ -169,12 +174,16 @@ func _connect_signals() -> void:
 
 func _process(delta: float) -> void:
 	_elapsed += delta
+	_shop_cooldown = maxf(0.0, _shop_cooldown - delta)
 	if vehicle == null:
 		return
-	if not _shop_open and not GameInput.input_locked:
-		vehicle.set_controls(GameInput.steer, GameInput.throttle, GameInput.brake, GameInput.handbrake)
-	elif _shop_open:
+	if _shop_open:
 		vehicle.set_controls(0.0, 0.0, 1.0, true)
+	elif GameInput.input_locked:
+		# The map, a menu or a load must not leave the last throttle pinned.
+		vehicle.set_controls(0.0, 0.0, 0.0, false)
+	else:
+		vehicle.set_controls(GameInput.steer, GameInput.throttle, GameInput.brake, GameInput.handbrake)
 
 	if GameState.has_waypoint and _waypoint_node != null:
 		var car_pos := vehicle.global_position
@@ -190,6 +199,7 @@ func _process(delta: float) -> void:
 	elif _waypoint_node != null:
 		_waypoint_node.visible = false
 
+	_update_navigation(delta)
 	_top_speed = maxf(_top_speed, vehicle.get_speed_kmh())
 	GameState.best_top_speed = maxf(GameState.best_top_speed, _top_speed)
 
@@ -234,6 +244,29 @@ func _smoke_test() -> void:
 		await get_tree().physics_frame
 	GameInput.touch_brake = 0.0
 
+	# Steering: left input must lock the wheels left and actually turn left.
+	var yaw0: float = vehicle.global_rotation.y
+	GameInput.touch_throttle = 0.45
+	GameInput.touch_steer = 1.0
+	for i in 40:
+		await get_tree().physics_frame
+	check.call(vehicle.steer_input > 0.4, "left input steers the wheels left")
+	var turned := wrapf(vehicle.global_rotation.y - yaw0, -PI, PI)
+	print("[SmokeTest] steering yaw delta %.3f rad (steer %.2f speed %.1f)" % [
+		turned, vehicle.steer_input, vehicle.get_speed_kmh()])
+	check.call(turned > 0.02, "left steering turns the car left")
+	GameInput.touch_throttle = 0.0
+	GameInput.touch_steer = 0.0
+
+	# Holding throttle while the map is open must not pin the car.
+	vehicle.set_controls(0.0, 1.0, 0.0, false)
+	GameInput.input_locked = true
+	for i in 4:
+		await get_tree().physics_frame
+	check.call(vehicle.throttle_input < 0.05, "opening the map releases the throttle")
+	GameInput.input_locked = false
+	GameInput.reset_touch()
+
 	var mode := vehicle.cycle_camera()
 	check.call(mode >= 0 and not vehicle.camera_mode_name().is_empty(), "camera cycles")
 
@@ -264,7 +297,45 @@ func _smoke_test() -> void:
 	await get_tree().process_frame
 	check.call(not _shop_open and not vehicle.freeze, "workshop closes and car releases")
 
-	check.call(traffic != null and traffic.active_vehicle_count() > 0, "ambient traffic running")
+	# --- GPS destinations: 139 Cruikshank St and MSAC ----------------------
+	var cruik_hit: Dictionary = {}
+	for hit in PortMelbourneData.search("139 cruikshank", 8):
+		if str(hit.get("house", "")) == "139" and str(hit.get("street", "")) == "Cruikshank Street":
+			cruik_hit = hit
+	check.call(not cruik_hit.is_empty(), "139 Cruikshank St is in the address index")
+	if not cruik_hit.is_empty():
+		var cp: Vector2 = cruik_hit["pos"]
+		GameState.set_waypoint(Vector3(cp.x, 0.0, cp.y), "139 Cruikshank St")
+		await get_tree().process_frame
+		await get_tree().process_frame
+		print("[SmokeTest] Cruikshank route %.0f m in %d points, instruction '%s'" % [
+			world.graph.route_distance(_nav_path), _nav_path.size(), hud.nav_text.text])
+		check.call(_nav_path.size() > 6, "route to 139 Cruikshank St")
+		check.call(world.graph.route_distance(_nav_path) > 300.0, "Cruikshank route has real length")
+		check.call(not hud.nav_text.text.is_empty(), "turn-by-turn instruction shown")
+		check.call(hud.minimap.route.size() > 6, "minimap draws the GPS route")
+		check.call(hud.minimap.has_next_turn, "minimap marks the next turn")
+
+	var msac_hit: Dictionary = {}
+	for lm in PortMelbourneData.landmarks():
+		if str(lm["name"]) == "Melbourne Sports and Aquatic Centre":
+			msac_hit = lm
+			break
+	check.call(not msac_hit.is_empty(), "MSAC landmark in the survey")
+	if not msac_hit.is_empty():
+		var mp: Vector2 = msac_hit["pos"]
+		GameState.set_waypoint(Vector3(mp.x, 0.0, mp.y), "MSAC")
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var msac_len := world.graph.route_distance(_nav_path)
+		print("[SmokeTest] MSAC route %.0f m in %d points, instruction '%s'" % [
+			msac_len, _nav_path.size(), hud.nav_text.text])
+		check.call(_nav_path.size() > 10, "route to MSAC exists")
+		check.call(msac_len > 1200.0, "MSAC route leaves Port Melbourne")
+	GameState.clear_waypoint()
+	await get_tree().process_frame
+
+	check.call(traffic != null and traffic.active_vehicle_count() > 30, "dense ambient traffic running")
 	check.call(traffic.signals.size() > 0, "traffic signals placed")
 	if not traffic.signals.is_empty():
 		var light: TrafficLight = traffic.signals[0]
@@ -332,15 +403,133 @@ func _reset_car() -> void:
 	var here := vehicle.global_position
 	var snapped := PortMelbourneData.nearest_street_point(Vector2(here.x, here.z))
 	vehicle.respawn(Vector3(snapped.x, 0.4, snapped.y), vehicle.global_rotation.y)
+	_shop_cooldown = 1.5
 	hud.show_toast("Car reset to the nearest road")
 
 
 func _on_waypoint_changed(position: Vector3, _label: String, has: bool) -> void:
+	_nav_path = PackedVector3Array()
+	_nav_timer = 0.0
+	_nav_arrived = false
 	if not has:
 		for child in _route_mesh.get_children():
 			child.queue_free()
+		if hud != null:
+			hud.clear_navigation()
 		return
 	_draw_route(vehicle.global_position, position)
+
+
+## Turn-by-turn guidance: rebuilds the real street route every couple of
+## seconds, finds the next corner on it and feeds the HUD/minimap, the way a
+## dashboard GPS would.
+func _update_navigation(delta: float) -> void:
+	if vehicle == null or hud == null:
+		return
+	if not GameState.has_waypoint:
+		if not _nav_path.is_empty():
+			_nav_path = PackedVector3Array()
+			hud.clear_navigation()
+		_nav_arrived = false
+		return
+	_nav_timer -= delta
+	if _nav_path.size() < 2 or _nav_timer <= 0.0:
+		_nav_timer = 2.5
+		var legs := world.graph.route_legs(vehicle.global_position, GameState.waypoint)
+		_nav_path = legs["points"] as PackedVector3Array
+		_nav_names = legs["names"] as PackedStringArray
+		hud.set_route(_nav_path)
+	if _nav_path.size() < 2:
+		return
+
+	var car := vehicle.global_position
+	var best_i := 1
+	var best_d := 1e20
+	for i in range(1, _nav_path.size() - 1):
+		var dx := _nav_path[i].x - car.x
+		var dz := _nav_path[i].z - car.z
+		var d := dx * dx + dz * dz
+		if d < best_d:
+			best_d = d
+			best_i = i
+
+	# Carry the last named street across unnamed service ways, so the guidance
+	# talks about real streets instead of guesses.
+	var seg_names := PackedStringArray()
+	var running := ""
+	for i in _nav_names.size():
+		var n: String = _nav_names[i]
+		if n.is_empty():
+			seg_names.append(running)
+		else:
+			running = n
+			seg_names.append(n)
+
+	# Next corner: the first place the route moves onto a different named
+	# street. A dogleg inside Bay Street is not a turn instruction.
+	var turn_i := -1
+	var turn_dir := 0
+	var turn_street := ""
+	for i in range(best_i, _nav_path.size() - 2):
+		if i + 1 >= seg_names.size():
+			break
+		var n0: String = seg_names[i]
+		var n1: String = seg_names[i + 1]
+		if n1.is_empty() or n1 == n0:
+			continue
+		var a := _nav_path[i]
+		var b := _nav_path[i + 1]
+		var c := _nav_path[i + 2]
+		var d0 := Vector2(b.x - a.x, b.z - a.z)
+		var d1 := Vector2(c.x - b.x, c.z - b.z)
+		if d0.length() < 3.0 or d1.length() < 3.0:
+			continue
+		if absf(d0.angle_to(d1)) < deg_to_rad(24.0):
+			continue
+		turn_i = i + 1
+		turn_street = n1
+		# In map space (x east, y south) a positive cross is a right turn.
+		turn_dir = 1 if d0.cross(d1) > 0.0 else -1
+		break
+
+	var remaining := Vector2(GameState.waypoint.x - car.x, GameState.waypoint.z - car.z).length()
+	var instruction := ""
+	var shown_dist := remaining
+	var turn_pos := Vector2.ZERO
+	if turn_i >= 0:
+		var cursor := Vector2(car.x, car.z)
+		var acc := 0.0
+		for i in range(best_i, turn_i + 1):
+			var p := _nav_path[i]
+			acc += cursor.distance_to(Vector2(p.x, p.z))
+			cursor = Vector2(p.x, p.z)
+		shown_dist = acc
+		var street := turn_street if not turn_street.is_empty() else "the next street"
+		var word := "right" if turn_dir > 0 else "left"
+		instruction = "Turn %s onto %s" % [word, street]
+		if shown_dist < 18.0:
+			instruction = "Turn %s now onto %s" % [word, street]
+		var tp := _nav_path[turn_i]
+		turn_pos = Vector2(tp.x, tp.z)
+	else:
+		var street2 := ""
+		if best_i < seg_names.size():
+			street2 = seg_names[best_i]
+		if street2.is_empty():
+			street2 = PortMelbourneData.street_name_at(Vector2(car.x, car.z))
+		if street2.is_empty() or street2 == "Port Melbourne":
+			street2 = "the road"
+		instruction = "Continue on %s" % street2
+
+	if remaining < 25.0:
+		instruction = "You have arrived at %s" % GameState.waypoint_label
+		shown_dist = remaining
+		turn_dir = 0
+		turn_pos = Vector2(GameState.waypoint.x, GameState.waypoint.z)
+		if not _nav_arrived:
+			_nav_arrived = true
+			GameState.toast.emit("Arrived: %s" % GameState.waypoint_label)
+	hud.set_navigation(instruction, shown_dist, turn_dir, turn_pos)
 
 
 func _draw_route(from: Vector3, to: Vector3) -> void:
@@ -379,7 +568,7 @@ func _on_tuning_changed(tuning: TuningConfig) -> void:
 
 
 func _on_shop_trigger(body: Node3D, shop: Dictionary) -> void:
-	if _shop_open or body != vehicle:
+	if _shop_open or _shop_cooldown > 0.0 or body != vehicle:
 		return
 	if vehicle.get_speed_kmh() > 34.0:
 		return
@@ -406,6 +595,7 @@ func close_shop() -> void:
 	vehicle.global_transform = Transform3D(exit_xf.basis, exit_xf.origin + Vector3(0, 0.4, 0))
 	vehicle.freeze_car(false)
 	GameInput.input_locked = false
+	_shop_cooldown = 2.0
 	hud.set_driving_ui_visible(true)
 	_active_shop = {}
 

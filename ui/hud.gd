@@ -13,6 +13,9 @@ var _time_label: Label
 var _camera_chip: Label
 var _gps_card: PanelContainer
 var _gps_label: Label
+var nav_arrow: NavArrow
+var nav_text: Label
+var nav_distance: Label
 var _toast: Label
 var _toast_tween: Tween
 var _help: PanelContainer
@@ -63,9 +66,23 @@ func _build() -> void:
 	_gps_card.custom_minimum_size = Vector2(400, 0)
 	_gps_card.visible = false
 	add_child(_gps_card)
-	_gps_label = UITheme.make_label("GPS", 15, UITheme.ACCENT_COOL)
-	_gps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_gps_card.add_child(_gps_label)
+	var gv := VBoxContainer.new()
+	gv.add_theme_constant_override("separation", 2)
+	_gps_card.add_child(gv)
+	var grow := HBoxContainer.new()
+	grow.add_theme_constant_override("separation", 10)
+	gv.add_child(grow)
+	nav_arrow = NavArrow.new()
+	grow.add_child(nav_arrow)
+	var gcol := VBoxContainer.new()
+	gcol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grow.add_child(gcol)
+	_gps_label = UITheme.make_label("GPS", 14, UITheme.ACCENT_COOL)
+	gcol.add_child(_gps_label)
+	nav_text = UITheme.make_label("", 19)
+	gcol.add_child(nav_text)
+	nav_distance = UITheme.make_label("", 14, UITheme.MUTED)
+	gcol.add_child(nav_distance)
 
 	# Minimap (top right)
 	minimap = Minimap.new()
@@ -186,6 +203,41 @@ func _update_gps(p: Vector3) -> void:
 	_gps_label.text = "GPS  →  %s   ·   %d m" % [GameState.waypoint_label, int(d)]
 
 
+## GTA-style turn instruction: the arrow, the words, and the distance to the
+## corner (or to the destination once the route is straight).
+func set_navigation(text: String, distance: float, turn: int, turn_pos: Vector2) -> void:
+	if nav_text == null:
+		return
+	_gps_card.visible = _driving_visible
+	nav_text.text = text
+	nav_distance.text = "%d m" % int(maxf(0.0, distance))
+	nav_arrow.turn = turn
+	nav_arrow.queue_redraw()
+	minimap.has_next_turn = turn_pos != Vector2.ZERO
+	minimap.next_turn = turn_pos
+	minimap.next_turn_dir = turn
+	minimap.queue_redraw()
+
+
+func set_route(path: PackedVector3Array) -> void:
+	if minimap == null:
+		return
+	minimap.route = path
+	minimap.queue_redraw()
+
+
+func clear_navigation() -> void:
+	if minimap != null:
+		minimap.route = PackedVector3Array()
+		minimap.has_next_turn = false
+		minimap.queue_redraw()
+	if nav_text != null:
+		nav_text.text = ""
+		nav_distance.text = ""
+	if _gps_card != null:
+		_gps_card.visible = false
+
+
 func _update_shop_prompt(p: Vector3) -> void:
 	if minimap == null:
 		return
@@ -237,3 +289,4 @@ func set_driving_ui_visible(on: bool) -> void:
 	_camera_chip.visible = on
 	if not on:
 		_shop_prompt.visible = false
+		_gps_card.visible = false

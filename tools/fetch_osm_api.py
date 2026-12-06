@@ -5,6 +5,9 @@ Overpass is capacity-limited and drops suburb-sized queries, so this uses
 api.openstreetmap.org/api/0.6/map in 0.008 deg tiles (well inside the 50k node
 limit), caches each raw response and resumes after interruption.
 
+The east edge reaches Aughtie Drive and MSAC in Albert Park, so the GPS can
+actually route there from Port Melbourne.
+
 Usage: python3 tools/fetch_osm_api.py
 """
 from __future__ import annotations
@@ -15,7 +18,7 @@ import time
 import urllib.error
 import urllib.request
 
-SOUTH, WEST, NORTH, EAST = -37.8520, 144.8980, -37.8120, 144.9440
+SOUTH, WEST, NORTH, EAST = -37.8520, 144.8980, -37.8120, 144.9800
 STEP = 0.0080
 CACHE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                      "data", "osm_cache")

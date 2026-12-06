@@ -23,6 +23,8 @@ var spawn_anchor: Transform3D = Transform3D.IDENTITY
 
 var _chunks: Dictionary = {}
 var _chunk_order: Array[Vector2i] = []
+var _holders: Dictionary = {}
+var _cull_timer: float = 0.0
 var _water_material: ShaderMaterial
 var _paint_material: ShaderMaterial
 var _junction_cells: Dictionary = {}
@@ -128,7 +130,40 @@ func _chunk_holder(cell: Vector2i) -> Node3D:
 		holder = Node3D.new()
 		holder.name = holder_name
 		root.add_child(holder)
+		_holders[holder] = {
+			"c": Vector3((float(cell.x) + 0.5) * CHUNK, 0.0, (float(cell.y) + 0.5) * CHUNK),
+			"keep": cell == Vector2i.ZERO,
+		}
 	return holder
+
+
+## The survey now reaches Albert Park, so drop whole 500 m districts once they
+## are deep in the fog. Keeps the iPad's draw list to what can actually be seen.
+func _process(delta: float) -> void:
+	if _holders.is_empty():
+		return
+	_cull_timer -= delta
+	if _cull_timer > 0.0:
+		return
+	_cull_timer = 0.5
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var eye := cam.global_position
+	for holder in _holders.keys():
+		var node := holder as Node3D
+		if node == null or not is_instance_valid(node):
+			_holders.erase(holder)
+			continue
+		var info: Dictionary = _holders[holder]
+		if bool(info.get("keep", false)):
+			continue
+		var d := eye.distance_to(info["c"] as Vector3)
+		if node.visible:
+			if d > 1750.0:
+				node.visible = false
+		elif d < 1500.0:
+			node.visible = true
 
 
 func commit_all() -> void:
@@ -166,7 +201,13 @@ func _spawn_anchor() -> void:
 	var best_p := Vector3.ZERO
 	var best_dir := Vector3.FORWARD
 	var best_d := 1e20
-	var buildings := PortMelbourneData.buildings()
+	# Only the blocks around the workshop can collide with the spawn point, and
+	# scanning all 14k footprints per lane was pure waste.
+	var nearby: Array[Vector2] = []
+	for b in PortMelbourneData.buildings():
+		var bc: Vector2 = b["centroid"]
+		if bc.distance_squared_to(target) < 140.0 * 140.0:
+			nearby.append(bc)
 	for lane in graph.lanes:
 		var pts: PackedVector3Array = lane["points"]
 		if pts.size() < 3:
@@ -177,8 +218,8 @@ func _spawn_anchor() -> void:
 			if d >= best_d:
 				continue
 			var clear := true
-			for b in buildings:
-				if (b["centroid"] as Vector2).distance_to(Vector2(p.x, p.z)) < 9.0:
+			for bc in nearby:
+				if bc.distance_to(Vector2(p.x, p.z)) < 9.0:
 					clear = false
 					break
 			if not clear:
@@ -264,6 +305,7 @@ func _build_terrain() -> void:
 		if beach_pts.size() >= 2:
 			kit.add_ribbon("sand", beach_pts, 11.0, Color(1, 1, 1))
 	_build_water(runs)
+	_build_inland_water()
 
 
 func _flat_ground() -> void:
@@ -330,6 +372,43 @@ func _build_water(runs: Array[PackedVector2Array]) -> void:
 		return
 	var mi := MeshInstance3D.new()
 	mi.name = "PortPhillipBay"
+	mi.mesh = mesh
+	mi.material_override = _water_material
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+
+## Lakes, docks and creeks the coastline pass cannot describe (Albert Park Lake).
+func _build_inland_water() -> void:
+	if _water_material == null:
+		return
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var any := false
+	for wp in PortMelbourneData.water_polygons():
+		if str(wp.get("kind", "")) != "water":
+			continue
+		var poly: PackedVector2Array = wp["poly"]
+		if poly.size() < 3:
+			continue
+		var tris := Geometry2D.triangulate_polygon(poly)
+		if tris.is_empty():
+			continue
+		for i in range(0, tris.size() - 2, 3):
+			for idx in [tris[i], tris[i + 1], tris[i + 2]]:
+				var q: Vector2 = poly[idx]
+				st.set_normal(Vector3.UP)
+				st.set_color(Color(1, 0, 0, 1))
+				st.set_uv(q * 0.05)
+				st.add_vertex(Vector3(q.x, WATER_Y + 0.02, q.y))
+			any = true
+	if not any:
+		return
+	var mesh := st.commit()
+	if mesh == null:
+		return
+	var mi := MeshInstance3D.new()
+	mi.name = "InlandWater"
 	mi.mesh = mesh
 	mi.material_override = _water_material
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -444,12 +523,16 @@ func _offset_line(pts: PackedVector2Array, lateral: float) -> PackedVector2Array
 
 
 func _add_kerb(kit: MeshKit, edge: PackedVector2Array) -> void:
+	# A single vertical face per segment, not a six-sided box: the kerb is only
+	# ever seen from the road, and the survey now covers three times the streets.
+	var col := Color(0.72, 0.71, 0.68)
 	for i in range(edge.size() - 1):
 		var a := Vector3(edge[i].x, 0.0, edge[i].y)
 		var b := Vector3(edge[i + 1].x, 0.0, edge[i + 1].y)
 		if a.distance_to(b) > 40.0:
 			continue
-		kit.add_wall("concrete", a, b, 0.34, PATH_Y, Color(0.72, 0.71, 0.68))
+		kit.add_quad_out("concrete", a, b, b + Vector3(0, PATH_Y, 0), a + Vector3(0, PATH_Y, 0),
+			col, (a + b) * 0.5 - Vector3(0, 6.0, 0))
 
 
 func _add_centre_dashes(kit: MeshKit, pts: PackedVector2Array) -> void:

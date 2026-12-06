@@ -80,6 +80,10 @@ func _build_one(world: WorldBuilder, b: Dictionary, seed_index: int) -> void:
 	var size: Vector2 = obb["size"]
 	var height: float = clampf(float(b["height"]), 2.4, 48.0)
 	var style: String = b["style"]
+	# Everything east of the original 3207 survey (South Melbourne, Albert Park)
+	# is built at a lighter level of detail: the shell, roof and a readable
+	# facade still read at speed, without tripling the iPad's triangle budget.
+	var detail: bool = centroid.x < 2150.0 and centroid.y < 2100.0
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(str(seed_index) + str(b.get("house", "")) + str(b.get("street", "")))
 
@@ -121,30 +125,63 @@ func _build_one(world: WorldBuilder, b: Dictionary, seed_index: int) -> void:
 	kit.add_extruded_polygon("brick", local_poly, 0.0, wall_height, wall_col, "roof", roof_col)
 
 	# Cornice band, which most of Port Melbourne's older stock has.
-	if style in ["house", "terrace", "semidetached", "shop", "civic"]:
+	if detail and style in ["house", "terrace", "semidetached", "shop", "civic"]:
 		kit.add_box("trim", Vector3(0, wall_height - 0.18, 0), Vector3(size.x + 0.28, 0.34, size.y + 0.28),
 			wall_col.lightened(0.16))
 
 	match style:
 		"warehouse", "outbuilding":
-			_warehouse(kit, b, size, wall_height, wall_col, roof_col, rng, fac)
+			_warehouse(kit, b, size, wall_height, wall_col, roof_col, rng, fac, detail)
 		"apartment", "tower":
-			_apartment(kit, size, wall_height, wall_col, roof_col, rng, fac, style)
+			_apartment(kit, size, wall_height, wall_col, roof_col, rng, fac, style, detail)
 		"shop":
-			_shop(kit, size, wall_height, wall_col, roof_col, rng, fac)
+			_shop(kit, size, wall_height, wall_col, roof_col, rng, fac, detail)
 			_house_roof(kit, size, wall_height, roof_rise, roof_col)
 		"civic":
-			_civic(kit, size, wall_height, roof_col, rng, fac)
+			_civic(kit, size, wall_height, roof_col, rng, fac, detail)
 			if roof_rise > 0.0:
 				kit.add_roof_hip("roof", Vector3(0, wall_height, 0), size, wall_height + roof_rise, roof_col, 0.6)
 		_:
 			_house_roof(kit, size, wall_height, roof_rise, roof_col)
-			_residential(kit, b, size, wall_height, wall_col, rng, fac, style)
+			if detail:
+				_residential(kit, b, size, wall_height, wall_col, rng, fac, style)
+			else:
+				_simple_front(kit, size, wall_height, wall_col, fac, style, rng)
 
 	# Collider (one box per building) and the front fence's collider.
 	var world_center := Vector3(centroid.x, height * 0.5, centroid.y)
 	world.add_collider(world_center, Vector3(size.x, height, size.y), basis)
 	kit.xform = Transform3D.IDENTITY
+
+
+## Cheap facade for the outer districts: windows and a door, no veranda, fence,
+## chimney or driveway clutter.
+func _simple_front(kit: MeshKit, size: Vector2, wall_height: float, wall_col: Color,
+		fac: Dictionary, style: String, rng: RandomNumberGenerator) -> void:
+	var normal := _facade_normal(fac)
+	var right := _facade_right(fac)
+	var frontage: float = size.y if int(fac["axis"]) == 0 else size.x
+	var floors: int = clampi(int(round(wall_height / 3.0)), 1, 3)
+	var storey_h: float = wall_height / float(floors)
+	for f in floors:
+		var y: float = float(f) * storey_h + storey_h * 0.55
+		if y > wall_height - 0.5:
+			continue
+		var cols: int = 2 if frontage > 5.0 else 1
+		for c in cols:
+			var t: float = 0.0 if cols == 1 else (float(c) / float(cols - 1)) * 2.0 - 1.0
+			var o := _facade_point(size, fac, t * frontage * 0.3, y)
+			_window(kit, o, right, Vector3.UP, normal, 1.1, 1.55, 1, 1, wall_col, GLASS, rng)
+	if style == "shop":
+		var sf := _facade_point(size, fac, 0.0, 1.4)
+		_panel(kit, sf + normal * 0.03, right, Vector3.UP, frontage * 0.7, 2.3, normal, GLASS, "glass")
+		var aw := _facade_point(size, fac, 0.0, 3.0) + normal * 1.0
+		kit.add_box_basis("fabric", aw, Vector3(2.0 if int(fac["axis"]) == 0 else frontage * 0.8,
+			0.12, frontage * 0.8 if int(fac["axis"]) == 0 else 2.0),
+			Color(0.7, 0.3, 0.22), Basis(right, Vector3.UP, normal))
+	else:
+		var dp := _facade_point(size, fac, -frontage * 0.28, 1.05)
+		_door(kit, dp, right, normal, 0.95, 2.1)
 
 
 func _house_roof(kit: MeshKit, size: Vector2, wall_height: float, rise: float,
@@ -320,7 +357,7 @@ func _nearest_street_local(p: Vector3) -> Vector3:
 # ------------------------------------------------------------------------ shops
 
 func _shop(kit: MeshKit, size: Vector2, wall_height: float, wall_col: Color,
-		roof_col: Color, rng: RandomNumberGenerator, fac: Dictionary) -> void:
+		roof_col: Color, rng: RandomNumberGenerator, fac: Dictionary, detail: bool = true) -> void:
 	var normal := _facade_normal(fac)
 	var right := _facade_right(fac)
 	var frontage: float = size.y if int(fac["axis"]) == 0 else size.x
@@ -346,7 +383,7 @@ func _shop(kit: MeshKit, size: Vector2, wall_height: float, wall_col: Color,
 	var fascia_c := aw_c + normal * (aw_depth * 0.5) - Vector3(0, 0.16, 0)
 	kit.add_box_basis("trim", fascia_c, Vector3(0.06 if int(fac["axis"]) == 0 else frontage * 0.98,
 			0.34, frontage * 0.98 if int(fac["axis"]) == 0 else 0.06), aw_col.darkened(0.25), aw_basis)
-	for i in 5:
+	for i in (5 if detail else 0):
 		var along2: float = lerpf(-frontage * 0.3, frontage * 0.3, float(i) / 4.0)
 		var lp := fascia_c + right * along2 + normal * 0.04
 		kit.add_box_basis("sign", Vector3(lp.x, lp.y, lp.z), Vector3(0.06 if int(fac["axis"]) == 0 else 0.5,
@@ -357,7 +394,7 @@ func _shop(kit: MeshKit, size: Vector2, wall_height: float, wall_col: Color,
 		var y := float(f) * 3.3 + 1.7
 		if y > wall_height - 0.4:
 			continue
-		for ci in 3:
+		for ci in (3 if detail else 2):
 			var t: float = float(ci) - 1.0
 			var along3: float = t * frontage * 0.32
 			var o := _facade_point(size, fac, along3, y)
@@ -368,13 +405,14 @@ func _shop(kit: MeshKit, size: Vector2, wall_height: float, wall_col: Color,
 
 
 func _apartment(kit: MeshKit, size: Vector2, wall_height: float, wall_col: Color,
-		roof_col: Color, rng: RandomNumberGenerator, fac: Dictionary, style: String) -> void:
+		roof_col: Color, rng: RandomNumberGenerator, fac: Dictionary, style: String,
+		detail: bool = true) -> void:
 	var normal := _facade_normal(fac)
 	var right := _facade_right(fac)
 	var frontage: float = size.y if int(fac["axis"]) == 0 else size.x
 	var floors := clampi(int(wall_height / 3.1), 2, 18)
 	var floor_h := wall_height / float(floors)
-	var bays := clampi(int(frontage / 4.4), 1, 5)
+	var bays := clampi(int(frontage / 4.4), 1, 5 if detail else 2)
 	for f in floors:
 		var y := float(f) * floor_h
 		for b in bays:
@@ -408,7 +446,8 @@ func _apartment(kit: MeshKit, size: Vector2, wall_height: float, wall_col: Color
 
 
 func _warehouse(kit: MeshKit, b: Dictionary, size: Vector2, height: float,
-		wall_col: Color, roof_col: Color, rng: RandomNumberGenerator, fac: Dictionary) -> void:
+		wall_col: Color, roof_col: Color, rng: RandomNumberGenerator, fac: Dictionary,
+		detail: bool = true) -> void:
 	var normal := _facade_normal(fac)
 	var right := _facade_right(fac)
 	var frontage: float = size.y if int(fac["axis"]) == 0 else size.x
@@ -417,14 +456,14 @@ func _warehouse(kit: MeshKit, b: Dictionary, size: Vector2, height: float,
 	kit.add_roof_gable("roof", Vector3(0, height, 0), size, height + rise, roof_col, 0.35,
 		0 if size.y > size.x else 1)
 	# Roller doors facing the street.
-	var doors := clampi(int(frontage / 7.0), 1, 4)
+	var doors := clampi(int(frontage / 7.0), 1, 4 if detail else 2)
 	for d in doors:
 		var t: float = (float(d) + 0.5) / float(doors)
 		var along: float = lerpf(-frontage * 0.42, frontage * 0.42, t)
 		var o := _facade_point(size, fac, along, 2.2)
 		_panel(kit, o + normal * 0.04, right, Vector3.UP, 3.4, 4.4, normal,
 			Color(0.72, 0.74, 0.76), "metal")
-		for slat in 7:
+		for slat in (7 if detail else 0):
 			kit.add_box_basis("darkmetal", Vector3(o.x, 0.5 + float(slat) * 0.6, o.z) + normal * 0.07,
 				Vector3(3.4 if int(fac["axis"]) == 0 else 0.05, 0.06, 0.05 if int(fac["axis"]) == 0 else 3.4),
 				Color(0.4, 0.42, 0.44), Basis(right, Vector3.UP, normal))
@@ -438,7 +477,7 @@ func _warehouse(kit: MeshKit, b: Dictionary, size: Vector2, height: float,
 
 
 func _civic(kit: MeshKit, size: Vector2, wall_height: float, roof_col: Color,
-		rng: RandomNumberGenerator, fac: Dictionary) -> void:
+		rng: RandomNumberGenerator, fac: Dictionary, detail: bool = true) -> void:
 	var normal := _facade_normal(fac)
 	var right := _facade_right(fac)
 	var frontage: float = size.y if int(fac["axis"]) == 0 else size.x
@@ -459,7 +498,7 @@ func _civic(kit: MeshKit, size: Vector2, wall_height: float, roof_col: Color,
 			Vector3(3.6 if int(fac["axis"]) == 0 else frontage * 0.7, 0.16,
 				frontage * 0.7 if int(fac["axis"]) == 0 else 3.6), Color(0.75, 0.74, 0.7))
 	# Tall windows.
-	for ci in 5:
+	for ci in (5 if detail else 3):
 		var along2: float = lerpf(-frontage * 0.36, frontage * 0.36, float(ci) / 4.0)
 		var o := _facade_point(size, fac, along2, wall_height * 0.55)
 		_window(kit, o, right, Vector3.UP, normal, 1.4, 2.6, 2, 3,

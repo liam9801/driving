@@ -82,7 +82,8 @@ func _process(_delta: float) -> void:
 	if absf(pad_steer) < DEADZONE:
 		pad_steer = 0.0
 	var analog_steer: float = key_steer if absf(key_steer) > 0.01 else pad_steer
-	steer = clampf(analog_steer + touch_steer, -1.0, 1.0)
+	# Input axes report -1 for left; the vehicle's steer axis is +1 for left.
+	steer = clampf(-analog_steer + touch_steer, -1.0, 1.0)
 
 	var key_throttle: float = Input.get_action_strength("accelerate")
 	var pad_throttle: float = Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT)

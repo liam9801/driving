@@ -29,9 +29,10 @@ func _build() -> void:
 	_brake = _pad("▼", Vector2(1536, 900), Vector2(118, 118), UITheme.DANGER)
 	_handbrake = _pad("P", Vector2(1700, 730), Vector2(96, 96))
 
-	_steer_left.button_down.connect(func() -> void: GameInput.touch_steer = -1.0)
+	# GameInput.touch_steer uses the car's convention: +1 locks left.
+	_steer_left.button_down.connect(func() -> void: GameInput.touch_steer = 1.0)
 	_steer_left.button_up.connect(func() -> void: GameInput.touch_steer = 0.0)
-	_steer_right.button_down.connect(func() -> void: GameInput.touch_steer = 1.0)
+	_steer_right.button_down.connect(func() -> void: GameInput.touch_steer = -1.0)
 	_steer_right.button_up.connect(func() -> void: GameInput.touch_steer = 0.0)
 	_throttle.button_down.connect(func() -> void: GameInput.touch_throttle = 1.0)
 	_throttle.button_up.connect(func() -> void: GameInput.touch_throttle = 0.0)

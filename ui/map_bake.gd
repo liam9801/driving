@@ -4,7 +4,8 @@ extends RefCounted
 ## every street and every building footprint. The minimap and the full-screen
 ## address map both draw that single texture, so panning stays smooth on an iPad.
 
-const RES := 1600
+## 2048 keeps street names and blocks legible now the survey reaches Albert Park.
+const RES := 2048
 const MARGIN := 8
 
 static var _texture: ImageTexture = null
@@ -77,6 +78,14 @@ static func bake() -> ImageTexture:
 		var poly: PackedVector2Array = lm["poly"]
 		if kind in ["park", "pitch", "garden", "playground", "marina"] and poly.size() >= 3:
 			_fill_polygon(img, poly, C_PARK)
+	# Inland water on top of the parks (Albert Park Lake sits inside the park).
+	for wp in PortMelbourneData.water_polygons():
+		if str(wp.get("kind", "")) != "water":
+			continue
+		var wpoly: PackedVector2Array = wp["poly"]
+		if wpoly.size() >= 3:
+			_fill_polygon(img, wpoly, C_WATER)
+
 	for lm in PortMelbourneData.landmarks():
 		if str(lm["kind"]) == "pier" or str(lm["kind"]) == "breakwater":
 			var pts: PackedVector2Array = lm["poly"]
@@ -171,6 +180,10 @@ static func _fill_polygon(img: Image, poly: PackedVector2Array, colour: Color) -
 		lo.y = minf(lo.y, p.y)
 		hi.x = maxf(hi.x, p.x)
 		hi.y = maxf(hi.y, p.y)
+	if hi.x - lo.x < 1.0 or hi.y - lo.y < 1.0:
+		img.set_pixel(clampi(int(round((lo.x + hi.x) * 0.5)), 0, RES - 1),
+			clampi(int(round((lo.y + hi.y) * 0.5)), 0, RES - 1), colour)
+		return
 	var y0 := clampi(int(floor(lo.y)), 0, RES - 1)
 	var y1 := clampi(int(ceil(hi.y)), 0, RES - 1)
 	for y in range(y0, y1 + 1):

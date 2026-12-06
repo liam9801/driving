@@ -48,6 +48,10 @@ func _dress_street(world: WorldBuilder, way: Dictionary, name: String, style: St
 	var pts: PackedVector2Array = way["pts"]
 	if pts.size() < 2:
 		return
+	# Outside the original 3207 survey (South Melbourne, Albert Park) the
+	# streets are dressed sparsely: poles only, no avenue trees, so driving out
+	# to MSAC stays cheap on the iPad.
+	var sparse: bool = pts[pts.size() / 2].x > 2150.0
 	var width: float = clampf(float(way["width"]), 4.0, 22.0)
 	var cumulative := 0.0
 	var next_light := 18.0
@@ -67,11 +71,11 @@ func _dress_street(world: WorldBuilder, way: Dictionary, name: String, style: St
 			var p := a + dir * t
 			var along := cumulative + t
 			if along >= next_light:
-				next_light = along + 38.0
+				next_light = along + (78.0 if sparse else 38.0)
 				side = -side
 				var lp := p + left * (width * 0.5 + 1.0) * side
 				_streetlight(world, lp, Vector2(dir.x, dir.y), side, style)
-			if along >= next_tree and style != "industrial":
+			if along >= next_tree and style != "industrial" and not sparse:
 				next_tree = along + (26.0 if style == "waterfront" else 30.0)
 				tree_side = -tree_side
 				var tp := p + left * (width * 0.5 + 1.9) * tree_side

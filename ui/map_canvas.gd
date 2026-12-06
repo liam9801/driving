@@ -21,6 +21,10 @@ var waypoint: Vector2 = Vector2.ZERO
 var has_waypoint: bool = false
 var shops: Array[Dictionary] = []
 var selected: Dictionary = {}
+## Next turn fed by the GPS, drawn as a chevron on the minimap.
+var has_next_turn: bool = false
+var next_turn: Vector2 = Vector2.ZERO
+var next_turn_dir: int = 0
 var follow_player: bool = false
 
 var _texture: ImageTexture
@@ -98,6 +102,22 @@ func _draw() -> void:
 		draw_circle(wp, 9.0, Color(0.1, 0.5, 0.7, 0.5))
 		draw_circle(wp, 5.0, Color(0.35, 0.95, 1.0))
 		draw_arc(wp, 14.0, 0, TAU, 24, Color(0.35, 0.95, 1.0, 0.6), 2.0, true)
+
+	# Next turn chevron
+	if has_next_turn:
+		var tp := world_to_screen(next_turn)
+		draw_circle(tp, 9.0, Color(0.03, 0.09, 0.13, 0.85))
+		var angle := 0.0
+		if next_turn_dir > 0:
+			angle = PI * 0.5
+		elif next_turn_dir < 0:
+			angle = -PI * 0.5
+		draw_set_transform(tp, angle, Vector2.ONE)
+		draw_line(Vector2(0, 5), Vector2(0, -4), Color(0.45, 0.95, 1.0), 2.5, true)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(0, -8), Vector2(4.5, -1), Vector2(-4.5, -1),
+		]), Color(0.45, 0.95, 1.0))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# Selected entry
 	if not selected.is_empty() and selected.has("pos"):
