@@ -95,6 +95,7 @@ python3 tools/bake_osm.py          # writes data/port_melbourne_*.json
 godot --headless --path . -- --smoke-test
 ```
 
-20 checks: world build, real data counts, five workshops, car on its wheels, throttle →
-speed, camera cycling, map open/search/waypoint/route, workshop open/apply/close, traffic
-vehicles and signals, HUD and minimap. Exits non-zero on failure.
+22 checks: world build, real data counts, bay water mesh, five workshops, car on its
+wheels, throttle → speed, camera cycling, map open/search/waypoint/route, workshop
+open/apply/close, traffic vehicles and a knocked-over signal, HUD and minimap. Exits
+non-zero on failure.

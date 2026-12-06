@@ -13,6 +13,7 @@ const ROAD_Y := 0.055
 const PATH_Y := 0.175
 const PAINT_Y := 0.075
 const GROUND_Y := 0.0
+const WATER_Y := 0.03
 
 var graph: StreetGraph
 var materials: Dictionary = {}
@@ -229,106 +230,101 @@ func near_junction(p: Vector2, radius: float = 13.0) -> bool:
 # -------------------------------------------------------------------- terrain
 
 func _build_terrain() -> void:
+	# Base land slab: no holes anywhere on the map, whatever the shoreline does.
+	_flat_ground()
 	var raw := PortMelbourneData.coast_lines()
 	if raw.is_empty():
-		_flat_ground()
 		return
-	var coast := _clip_coast(raw[0])
-	if coast.size() < 4:
-		_flat_ground()
+	var runs := _coast_runs(raw[0])
+	if runs.is_empty():
 		return
-	_coast = coast
-	# Land: a strip between the real coastline and the northern map edge.
-	var north := PortMelbourneData.MAP_MIN.y - 900.0
+	_coast = runs[0]
+	print("[Shore] %d coastline runs, main run %d points" % [runs.size(), runs[0].size()])
+	var north := PortMelbourneData.MAP_MIN.y - 1400.0
 	var kit := kit_at(Vector2.ZERO)
 	var grass := Color(0.34, 0.4, 0.28)
 	var urban := Color(0.44, 0.43, 0.41)
-	for i in range(coast.size() - 1):
-		var a := coast[i]
-		var b := coast[i + 1]
-		var a2 := Vector3(a.x, GROUND_Y, a.y)
-		var b2 := Vector3(b.x, GROUND_Y, b.y)
-		var c2 := Vector3(b.x, GROUND_Y, north)
-		var d2 := Vector3(a.x, GROUND_Y, north)
-		# Far north is more industrial/asphalt, near the bay more grass.
-		var t := clampf((a.y - (PortMelbourneData.MAP_MAX.y - 900.0)) / 1800.0, 0.0, 1.0)
-		var col := grass.lerp(urban, t * 0.65 + 0.18)
-		kit.add_quad_out("grass", a2, b2, c2, d2, col, Vector3((a.x + b.x) * 0.5, -40.0, (a.y + north) * 0.5))
-
-	# Beach: a sand shelf on the seaward side of the survey line.
-	var beach_pts := PackedVector3Array()
-	for p in coast:
-		beach_pts.append(Vector3(p.x, 0.035, p.y + 13.0))
-	kit.add_ribbon("sand", beach_pts, 12.0, Color(1, 1, 1))
-
-	# Water: dense near the shore so the shader's vertex colour can carry depth.
-	_build_water(coast)
+	# Land: a coloured strip between the real coastline and the northern edge.
+	for run in runs:
+		for i in range(run.size() - 1):
+			var a := run[i]
+			var b := run[i + 1]
+			var a2 := Vector3(a.x, GROUND_Y + 0.002, a.y)
+			var b2 := Vector3(b.x, GROUND_Y + 0.002, b.y)
+			var c2 := Vector3(b.x, GROUND_Y + 0.002, north)
+			var d2 := Vector3(a.x, GROUND_Y + 0.002, north)
+			var t := clampf((a.y - (PortMelbourneData.MAP_MAX.y - 900.0)) / 1800.0, 0.0, 1.0)
+			var col := grass.lerp(urban, t * 0.65 + 0.18)
+			kit.add_quad_out("grass", a2, b2, c2, d2, col,
+				Vector3((a.x + b.x) * 0.5, -40.0, (a.y + north) * 0.5))
+		# Beach: a sand shelf on the seaward side of each surveyed run.
+		var beach_pts := PackedVector3Array()
+		for p in run:
+			beach_pts.append(Vector3(p.x, 0.05, p.y + 11.0))
+		if beach_pts.size() >= 2:
+			kit.add_ribbon("sand", beach_pts, 11.0, Color(1, 1, 1))
+	_build_water(runs)
 
 
 func _flat_ground() -> void:
 	var kit := kit_at(Vector2.ZERO)
-	kit.add_box("grass", Vector3(0, -2.0, 0), Vector3(6000, 4.0, 6000), Color(0.42, 0.44, 0.4))
+	kit.add_box("grass", Vector3(0, -2.0, 0), Vector3(9000, 4.0, 9000), Color(0.42, 0.44, 0.4))
 
 
-func _clip_coast(coast: PackedVector2Array) -> PackedVector2Array:
-	var min_x := PortMelbourneData.MAP_MIN.x - 500.0
-	var max_x := PortMelbourneData.MAP_MAX.x + 500.0
-	var min_z := PortMelbourneData.MAP_MIN.y - 300.0
-	var max_z := PortMelbourneData.MAP_MAX.y + 900.0
-	var out := PackedVector2Array()
+## Split the surveyed coastline into the separate shore runs that pass through
+## the map, longest first, so land and water are built per real chain.
+func _coast_runs(coast: PackedVector2Array) -> Array[PackedVector2Array]:
+	var runs: Array[PackedVector2Array] = []
+	var cur := PackedVector2Array()
+	var min_x := PortMelbourneData.MAP_MIN.x - 40.0
+	var max_x := PortMelbourneData.MAP_MAX.x + 40.0
+	var min_z := PortMelbourneData.MAP_MIN.y - 40.0
+	var max_z := PortMelbourneData.MAP_MAX.y + 40.0
 	for p in coast:
-		if p.x < min_x or p.x > max_x or p.y < min_z or p.y > max_z:
-			continue
-		out.append(p)
-	if out.size() < 4:
-		return PackedVector2Array()
-	if out[0].x > out[out.size() - 1].x:
-		var rev := PackedVector2Array()
-		for i in range(out.size() - 1, -1, -1):
-			rev.append(out[i])
-		out = rev
-	# Keep it a function of x (the bay shore is monotonic east-west here).
-	var mono := PackedVector2Array()
-	for p in out:
-		if mono.is_empty() or p.x >= mono[mono.size() - 1].x + 1.0:
-			mono.append(p)
-	return mono
+		var inside := p.x >= min_x and p.x <= max_x and p.y >= min_z and p.y <= max_z
+		if inside and not cur.is_empty() and cur[cur.size() - 1].distance_to(p) > 160.0:
+			inside = false
+		if inside:
+			cur.append(p)
+		else:
+			if cur.size() >= 3:
+				runs.append(cur)
+			cur = PackedVector2Array()
+	if cur.size() >= 3:
+		runs.append(cur)
+	runs.sort_custom(func(a: PackedVector2Array, b: PackedVector2Array) -> bool:
+		return a.size() > b.size())
+	return runs
 
 
-func _build_water(coast: PackedVector2Array) -> void:
+func _build_water(runs: Array[PackedVector2Array]) -> void:
 	_water_material = ShaderMaterial.new()
 	var shader: Shader = load("res://shaders/water.gdshader")
 	if shader != null:
 		_water_material.shader = shader
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var z_far := PortMelbourneData.MAP_MAX.y + 2600.0
-	var z_edge := PortMelbourneData.MAP_MIN.y - 400.0
-	var step := 42.0
-	var x0 := PortMelbourneData.MAP_MIN.x - 900.0
-	var x1 := PortMelbourneData.MAP_MAX.x + 900.0
-	var cols := int((x1 - x0) / step)
-	var rows := 22
-	for ci in cols:
-		var xa := x0 + float(ci) * step
-		var xb := xa + step
-		var za := _coast_z_at(coast, xa) - 18.0
-		var zb := _coast_z_at(coast, xb) - 18.0
-		for ri in rows:
-			var f0 := float(ri) / float(rows)
-			var f1 := float(ri + 1) / float(rows)
-			var za0: float = lerpf(za, z_far, f0 * f0)
-			var za1: float = lerpf(za, z_far, f1 * f1)
-			var zb0: float = lerpf(zb, z_far, f0 * f0)
-			var zb1: float = lerpf(zb, z_far, f1 * f1)
-			_water_quad(st, Vector3(xa, -0.05, za0), Vector3(xb, -0.05, zb0),
-				Vector3(xb, -0.05, zb1), Vector3(xa, -0.05, za1), f0, f1)
-	# A thin skirt so the water never shows a gap against the beach.
-	for i in range(coast.size() - 1):
-		var a := coast[i]
-		var b := coast[i + 1]
-		_water_quad(st, Vector3(a.x, -0.05, a.y - 2.0), Vector3(b.x, -0.05, b.y - 2.0),
-			Vector3(b.x, -0.05, b.y + 14.0), Vector3(a.x, -0.05, a.y + 14.0), 0.0, 0.02)
+	var z_far := PortMelbourneData.MAP_MAX.y + 5200.0
+	var rows := 10
+	for run in runs:
+		for i in range(run.size() - 1):
+			var a := run[i]
+			var b := run[i + 1]
+			for ri in rows:
+				var f0 := float(ri) / float(rows)
+				var f1 := float(ri + 1) / float(rows)
+				var za0: float = lerpf(a.y, z_far, f0 * f0)
+				var za1: float = lerpf(a.y, z_far, f1 * f1)
+				var zb0: float = lerpf(b.y, z_far, f0 * f0)
+				var zb1: float = lerpf(b.y, z_far, f1 * f1)
+				_water_quad(st, Vector3(a.x, WATER_Y, za0), Vector3(b.x, WATER_Y, zb0),
+					Vector3(b.x, WATER_Y, zb1), Vector3(a.x, WATER_Y, za1), f0, f1)
+		# Thin skirt so the water never shows a gap against the sand.
+		for i in range(run.size() - 1):
+			var a2 := run[i]
+			var b2 := run[i + 1]
+			_water_quad(st, Vector3(a2.x, WATER_Y, a2.y - 2.0), Vector3(b2.x, WATER_Y, b2.y - 2.0),
+				Vector3(b2.x, WATER_Y, b2.y + 12.0), Vector3(a2.x, WATER_Y, a2.y + 12.0), 0.0, 0.03)
 	var mesh := st.commit()
 	if mesh == null:
 		return
@@ -348,21 +344,9 @@ func _water_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3
 	var depths := [depth_a, depth_b, depth_b, depth_a, depth_b, depth_a] as Array[float]
 	for i in 6:
 		st.set_normal(n)
-		st.set_color(Color(clampf(depths[i] * 3.2, 0.0, 1.0), 0.0, 0.0, 1.0))
+		st.set_color(Color(clampf(depths[i] * 2.4, 0.0, 1.0), 0.0, 0.0, 1.0))
 		st.set_uv(Vector2(verts[i].x, verts[i].z) * 0.05)
 		st.add_vertex(verts[i])
-
-
-func _coast_z_at(coast: PackedVector2Array, x: float) -> float:
-	if coast.is_empty():
-		return PortMelbourneData.MAP_MAX.y - 200.0
-	if x <= coast[0].x:
-		return coast[0].y
-	for i in range(coast.size() - 1):
-		if x <= coast[i + 1].x:
-			var t: float = (x - coast[i].x) / maxf(0.001, coast[i + 1].x - coast[i].x)
-			return lerpf(coast[i].y, coast[i + 1].y, t)
-	return coast[coast.size() - 1].y
 
 
 # ---------------------------------------------------------------------- roads

@@ -209,6 +209,13 @@ func _smoke_test() -> void:
 	check.call(PortMelbourneData.buildings().size() > 4000, "4000+ real building footprints")
 	check.call(PortMelbourneData.addresses().size() > 2000, "address index populated")
 	check.call(world.shops.size() == 5, "five auto shops placed")
+	print("[SmokeTest] world stats: %s" % str(world.stats()))
+	var bay := world.get_node_or_null("PORT_PHILLIP_BAY_PLACEHOLDER")
+	if bay == null:
+		for c in world.get_children():
+			if c is MeshInstance3D and c.name == "PortPhillipBay":
+				bay = c
+	check.call(bay != null and (bay as MeshInstance3D).mesh != null, "bay water mesh built")
 	check.call(vehicle != null and vehicle.is_inside_tree(), "player car spawned")
 
 	for i in 8:
@@ -259,6 +266,14 @@ func _smoke_test() -> void:
 
 	check.call(traffic != null and traffic.active_vehicle_count() > 0, "ambient traffic running")
 	check.call(traffic.signals.size() > 0, "traffic signals placed")
+	if not traffic.signals.is_empty():
+		var light: TrafficLight = traffic.signals[0]
+		var before := light.global_transform.basis
+		light.knock_over(Vector3(1.0, 0.0, 0.0), 9000.0)
+		for i in 40:
+			await get_tree().physics_frame
+		var moved := before.z.distance_to(light.global_transform.basis.z) > 0.05
+		check.call(light.is_down or moved, "traffic light can be knocked over")
 	check.call(hud != null and hud.minimap != null, "HUD + minimap built")
 
 	print("[SmokeTest] %d checks, %d failures" % [checks.size(), failures.size()])
