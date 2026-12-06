@@ -1,0 +1,7 @@
+# Godot 4
+.godot/
+*.translation
+export_presets.cfg
+.DS_Store
+# Raw OpenStreetMap tile cache (regenerate with tools/fetch_osm_tiles.py)
+data/osm_cache/

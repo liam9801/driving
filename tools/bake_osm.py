@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Bake cached OSM XML tiles into the compact JSON the Godot sim loads.
+
+Outputs (data/):
+  port_melbourne_streets.json    full street network with class + width
+  port_melbourne_buildings.json  real footprints, real address numbers
+  port_melbourne_landmarks.json  piers, parks, reserves, named places
+  port_melbourne_coast.json      coastline + water + beaches (metres)
+  port_melbourne_meta.json       provenance, bounds, counts
+
+Coordinates are equirectangular metres about ORIGIN, +x east, +z south, which is
+exactly Godot's world space (Y up).
+"""
+from __future__ import annotations
+
+import glob
+import json
+import math
+import os
+import sys
+import xml.etree.ElementTree as ET
+
+SOUTH, WEST, NORTH, EAST = -37.8520, 144.8980, -37.8120, 144.9440
+LAT0 = (SOUTH + NORTH) / 2.0
+LON0 = (WEST + EAST) / 2.0
+M_LAT = 110574.0
+M_LON = 111320.0 * math.cos(math.radians(LAT0))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CACHE = os.path.join(ROOT, "data", "osm_cache")
+OUT = os.path.join(ROOT, "data")
+
+KEEP_HIGHWAY = {
+    "motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link",
+    "secondary", "secondary_link", "tertiary", "tertiary_link", "residential",
+    "unclassified", "living_street", "pedestrian", "service", "footway", "path",
+    "cycleway", "steps", "track",
+}
+
+
+def xy(lat: float, lon: float) -> tuple[float, float]:
+    return (round((lon - LON0) * M_LON, 1), round(-(lat - LAT0) * M_LAT, 1))
+
+
+def simplify(pts: list[tuple[float, float]], tol: float) -> list[tuple[float, float]]:
+    """Douglas–Peucker, keeps footprints light enough for an iPad."""
+    if len(pts) < 4:
+        return pts
+    out = [pts[0]]
+    for i in range(1, len(pts) - 1):
+        px, py = pts[i]
+        ox, oy = out[-1]
+        if (px - ox) ** 2 + (py - oy) ** 2 >= tol * tol:
+            out.append(pts[i])
+    out.append(pts[-1])
+    return out
+
+
+def area_of(pts: list[tuple[float, float]]) -> float:
+    s = 0.0
+    for i in range(len(pts)):
+        x1, y1 = pts[i - 1]
+        x2, y2 = pts[i]
+        s += x1 * y2 - x2 * y1
+    return abs(s) * 0.5
+
+
+def centroid(pts: list[tuple[float, float]]) -> tuple[float, float]:
+    if not pts:
+        return (0.0, 0.0)
+    return (round(sum(p[0] for p in pts) / len(pts), 1),
+            round(sum(p[1] for p in pts) / len(pts), 1))
+
+
+def width_for(cls: str, tags: dict) -> float:
+    lanes = tags.get("lanes")
+    try:
+        n = max(1, min(6, int(str(lanes).split(";")[0])))
+    except (TypeError, ValueError):
+        n = None
+    if cls in ("footway", "path", "steps"):
+        return 2.0
+    if cls == "cycleway":
+        return 2.6
+    if cls == "pedestrian":
+        return 6.0
+    if cls == "service":
+        return 5.0
+    if cls in ("motorway", "trunk", "primary"):
+        return 3.45 * (n or 4)
+    if cls == "secondary":
+        return 3.3 * (n or 2) + 0.8
+    if cls == "tertiary":
+        return 3.2 * (n or 2)
+    return 3.0 * (n or 2)
+
+
+def main() -> None:
+    nodes: dict[str, tuple[float, float]] = {}
+    ways: dict[str, dict] = {}
+    files = sorted(glob.glob(os.path.join(CACHE, "api_*.osm")))
+    if not files:
+        raise SystemExit("no cached tiles: run tools/fetch_osm_api.py")
+    for path in files:
+        try:
+            tree = ET.parse(path)
+        except ET.ParseError as exc:
+            print(f"skip {os.path.basename(path)}: {exc}", file=sys.stderr)
+            continue
+        for el in tree.getroot():
+            if el.tag == "node":
+                nodes[el.get("id")] = (float(el.get("lat")), float(el.get("lon")))
+            elif el.tag == "way":
+                tags = {t.get("k"): t.get("v") for t in el.findall("tag")}
+                refs = [nd.get("ref") for nd in el.findall("nd")]
+                ways[el.get("id")] = {"tags": tags, "refs": refs}
+
+    buildings, streets, landmarks, coast, water = [], [], [], [], []
+    for wid, way in ways.items():
+        tags = way["tags"]
+        refs = [r for r in way["refs"] if r in nodes]
+        if len(refs) < 2:
+            continue
+        pts = [xy(*nodes[r]) for r in refs]
+        name = tags.get("name", "")
+        hw = tags.get("highway")
+        bld = tags.get("building")
+
+        if bld and len(pts) >= 3:
+            pts = simplify(pts, 0.45)
+            if pts[0] == pts[-1] and len(pts) > 3:
+                pts = pts[:-1]
+            a = area_of(pts)
+            if a < 28.0:
+                continue
+            cx, cz = centroid(pts)
+            entry = {
+                "id": wid, "b": bld, "a": round(a, 1), "c": [cx, cz],
+                "hn": tags.get("addr:housenumber", ""),
+                "st": tags.get("addr:street", ""),
+                "lv": tags.get("building:levels", ""),
+                "p": [[x, z] for x, z in pts],
+            }
+            if name:
+                entry["n"] = name
+            buildings.append(entry)
+            continue
+
+        if hw in KEEP_HIGHWAY:
+            if tags.get("tunnel") in ("yes", "building_passage"):
+                continue
+            streets.append({
+                "id": wid, "n": name, "c": hw,
+                "w": round(width_for(hw, tags), 1),
+                "o": tags.get("oneway", ""),
+                "mx": tags.get("maxspeed", ""),
+                "p": [[x, z] for x, z in pts],
+            })
+            continue
+
+        kind = None
+        if tags.get("man_made") in ("pier", "breakwater", "groyne"):
+            kind = tags["man_made"]
+        elif tags.get("natural") == "coastline":
+            coast.append([[x, z] for x, z in pts])
+            continue
+        elif tags.get("natural") in ("water", "beach", "sand"):
+            water.append({"k": tags["natural"], "n": name, "p": [[x, z] for x, z in pts]})
+            continue
+        elif tags.get("leisure") in ("park", "pitch", "garden", "playground", "marina", "sports_centre"):
+            kind = "park"
+        elif tags.get("amenity") and name:
+            kind = tags["amenity"]
+        elif tags.get("tourism") and name:
+            kind = "tourism"
+        elif tags.get("historic") and name:
+            kind = "historic"
+        elif tags.get("railway") in ("station", "halt"):
+            kind = "station"
+
+        if kind:
+            cx, cz = centroid(pts)
+            landmarks.append({
+                "k": kind, "n": name or tags.get("description", kind),
+                "c": [cx, cz], "p": [[x, z] for x, z in pts][:120],
+                "sport": tags.get("sport", ""),
+            })
+
+    # Named nodes (pubs, clubs, shops, ferry terminals).
+    for path in files:
+        try:
+            tree = ET.parse(path)
+        except ET.ParseError:
+            continue
+        for el in tree.getroot():
+            if el.tag != "node":
+                continue
+            tags = {t.get("k"): t.get("v") for t in el.findall("tag")}
+            if not tags.get("name"):
+                continue
+            kind = (tags.get("amenity") or tags.get("tourism") or tags.get("historic")
+                    or tags.get("shop") or tags.get("public_transport") or "")
+            if not kind:
+                continue
+            x, z = xy(float(el.get("lat")), float(el.get("lon")))
+            landmarks.append({"k": str(kind), "n": tags["name"], "c": [x, z], "p": []})
+
+    # Deduplicate by name+kind, keeping the biggest polygon.
+    best: dict[tuple[str, str], dict] = {}
+    for lm in landmarks:
+        key = (lm["k"], lm["n"])
+        if key not in best or len(lm["p"]) > len(best[key]["p"]):
+            best[key] = lm
+    landmarks = list(best.values())
+
+    xs = [c[0] for b in buildings for c in [b["c"]]] or [0.0]
+    zs = [c[1] for b in buildings for c in [b["c"]]] or [0.0]
+    meta = {
+        "source": "OpenStreetMap contributors, ODbL 1.0",
+        "bbox": [SOUTH, WEST, NORTH, EAST],
+        "origin": [LAT0, LON0],
+        "metres_per_deg": [M_LAT, M_LON],
+        "counts": {"buildings": len(buildings), "streets": len(streets),
+                   "landmarks": len(landmarks), "coast": len(coast), "water": len(water)},
+        "addresses": sum(1 for b in buildings if b["hn"] and b["st"]),
+        "bounds": [min(xs), min(zs), max(xs), max(zs)],
+    }
+    payloads = {
+        "port_melbourne_buildings.json": buildings,
+        "port_melbourne_streets.json": streets,
+        "port_melbourne_landmarks.json": landmarks,
+        "port_melbourne_coast.json": {"coast": coast, "water": water},
+        "port_melbourne_meta.json": meta,
+    }
+    for fname, data in payloads.items():
+        p = os.path.join(OUT, fname)
+        with open(p, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, separators=(",", ":"), ensure_ascii=False)
+        print(f"{fname}: {os.path.getsize(p)/1e6:.2f} MB")
+    print(json.dumps(meta["counts"], indent=2))
+    print("addresses", meta["addresses"], "bounds", meta["bounds"])
+
+
+if __name__ == "__main__":
+    main()
