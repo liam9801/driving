@@ -535,14 +535,24 @@ func _build_roads() -> void:
 					l3.append(Vector3(p.x, PAINT_Y, p.y))
 				kit.add_ribbon("marking", l3, 0.06, Color(1, 1, 1, 1))
 
-		# Bay Street's tram tracks (route 109 runs to Station Pier).
-		if name == "Bay Street":
-			for side in [-0.72, 0.72]:
-				var rail := _offset_line(pts, side)
-				var r3 := PackedVector3Array()
-				for p in rail:
-					r3.append(Vector3(p.x, PAINT_Y + 0.004, p.y))
-				kit.add_ribbon("metal", r3, 0.045, Color(0.72, 0.73, 0.76))
+					# Bay Street's tram tracks (route 109 runs to Station Pier).
+			if name == "Bay Street":
+				for side in [-0.72, 0.72]:
+					var rail := _offset_line(pts, side)
+					var r3 := PackedVector3Array()
+					for p in rail:
+						r3.append(Vector3(p.x, PAINT_Y + 0.004, p.y))
+					kit.add_ribbon("metal", r3, 0.045, Color(0.72, 0.73, 0.76))
+
+		# A continuous yellow line at the gutter on the two shopping streets:
+		# the kerb rule that tells you where you may not stop.
+		if name == "Bay Street" or name == "Beach Street":
+			for side in [-1.0, 1.0]:
+				var kerb_line := _offset_line(pts, (width * 0.5 - 0.28) * float(side))
+				var k3 := PackedVector3Array()
+				for p in kerb_line:
+					k3.append(Vector3(p.x, PAINT_Y + 0.002, p.y))
+				kit.add_ribbon("marking_yellow", k3, 0.055, Color(0.94, 0.78, 0.22))
 
 		count += 1
 		if count % 70 == 0:
@@ -636,6 +646,11 @@ func _add_crossings() -> void:
 			d = d.normalized()
 			var side := Vector3(-d.z, 0.0, d.x)
 			var centre: Vector3 = pos + d * (radius + 2.6)
+			# Stop line across the approach, just before the stripes.
+			var stop_a: Vector3 = centre - d * 1.35 - side * (radius * 0.9)
+			var stop_b: Vector3 = centre - d * 1.35 + side * (radius * 0.9)
+			kit.add_wall("marking", Vector3(stop_a.x, PAINT_Y, stop_a.z),
+				Vector3(stop_b.x, PAINT_Y, stop_b.z), 0.32, 0.012, Color(0.96, 0.96, 0.93))
 			for i in 5:
 				var off := float(i - 2) * 0.85
 				var a: Vector3 = centre + side * off - d * 0.9

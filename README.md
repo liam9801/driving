@@ -15,7 +15,7 @@ of the suburb.
   `res://scenes/main/port_melbourne_world.tscn` (`run/main_scene` in `project.godot`).
 - **Desktop:** `godot --path .` (4.7 or newer).
 - First load bakes the 2048² address-map texture and generates the world in 500 m chunks
-  behind a loading overlay. The full survey is large (≈5.3 M triangles), so give it a few
+  behind a loading overlay. The full survey is large (≈5.8 M triangles), so give it a few
   tens of seconds on an iPad; districts beyond the fog are culled, and the outer suburbs
   are generated at a lighter level of detail.
 
@@ -42,7 +42,11 @@ buildings generated from real footprints: Victorian terrace rows with verandas a
 ironwork, semi-detached houses, townhouses, Bay St shopfronts with awnings, waterfront
 apartments with balconies, warehouses in the industrial south, and the South Melbourne /
 Albert Park blocks on the way to MSAC. Frontages get gutters, fascia boards, downpipes,
-party-wall strips and a string course between floors.
+party-wall strips, a string course between floors, window sills and lintels, and a meter
+box by the door. Roofs carry ridge capping on the pitched ones, and solar arrays,
+whirlybirds and TV aerials on the flat ones. Corners get tactile paving at the crossings
+and a grated stormwater pit in the gutter, and the shopping streets have their yellow kerb
+line.
 
 **Street life** — cars parked at the kerb on the wider streets (with collision), cafe
 tables, chairs, umbrellas and menu boards outside the Bay Street shops, benches, bike
@@ -60,8 +64,9 @@ side that lifts shaded walls. Haze is distance fog (from 90 m out) plus a thin g
 instead of one global exponential wash, so nearby brickwork keeps its colour. Buildings,
 roads, paths, grass, roofs and timber carry tileable detail maps generated at start-up
 (brick courses, render grain, roof ribs, grass mottle, timber grain) projected triplanar in
-world space, over sRGB-correct vertex colours with per-face variation, a grime gradient at
-the base, and lit windows that glow warm at dusk. Cars get clear-coated paint, tinted
+world space, each with a normal map derived from its own pattern so walls, roofs and paths
+catch the low sun with real relief, over sRGB-correct vertex colours with per-face
+variation, a grime gradient at the base, and lit windows that glow warm at dusk. Cars get clear-coated paint, tinted
 glass you can see the cabin through, matte rubber, polished rims, a dark arch gap around
 each wheel and unpainted-plastic bumpers on traffic.
 
@@ -75,10 +80,8 @@ pitches and water. The address map fills the same polygons, so the green on the 
 green you drive through.
 
 **Which building is which** — the top-left card adds the name, street address and type of
-the building you are actually beside (or the reserve you are standing in). Notables — named
-buildings, shops, apartments, halls and warehouses, plus reserves, piers and stations — get
-a constant-size floating name tag above the roof within 120 m, so you can read what you are
-looking at without the map.
+the building you are actually beside (or the reserve you are standing in). Nothing floats
+in the sky: names live on the HUD card and the map.
 
 **GPS with directions** — the minimap and the full-screen map both draw the live on-road
 route, and the HUD shows a GTA-style turn card: a drawn arrow, "Turn right onto Liardet
@@ -96,8 +99,8 @@ zoom, and tap-to-set a waypoint with an on-road route line.
 
 **You cannot drive on the bay** — the ground slab runs under the water, so an invisible
 collision wall follows every surveyed shoreline (and Albert Park Lake) and keeps the car on
-land; the destination marker no longer hangs a giant label over the car either: it is a
-light column at the destination plus a small direction arrow. with independent springs and dampers, weight
+land. The destination marker is a light column at the pin plus a small direction arrow over
+the car, not a giant label in the sky. The car has independent springs and dampers, weight
 transfer, progressive tyre grip and drift, skid marks, multi-gear automatic with a torque
 curve and shift logic, headlights, brake/reverse lights and indicators. Three cameras.
 Steering matches the car's own axis (left locks left), opening the map releases the
@@ -126,7 +129,6 @@ scripts/data/port_melbourne_data.gd     dataset loader, address index, search, w
 scripts/data/street_graph.gd            lane graph, intersections, routing
 scripts/world/*.gd                      terrain, lake, roads, parks, buildings, furniture, landmarks
 scripts/world/park_builder.gd           real park outlines, pitches, playgrounds, park trees
-scripts/world/name_labels.gd            floating names for buildings, reserves and piers
 scripts/core/*.gd                       vehicle controller, camera rig, skid marks, traffic
 scripts/cars/car_model_builder.gd       five multi-part car bodies
 ui/*.gd                                 HUD, nav card, minimap, address map, workshop, touch
@@ -158,9 +160,10 @@ godot --headless --path . -- --smoke-test
 ```
 
 53 checks: world build, real data counts, 600+ baked open spaces, park surfaces and trees
-built from real outlines, Albert Park's relation polygon, shoreline walls, building name
-labels, building identification line, bay water mesh, sun and sky-fill lighting, distance
-fog, generated wall and grass detail maps, kerbside parking, cafe tables, tram poles and
+built from real outlines, Albert Park's relation polygon, shoreline walls, building
+identification line, tactile paving and kerb drains, bay water mesh, sun and sky-fill
+lighting, distance fog, generated wall, grass and normal detail maps, kerbside parking,
+cafe tables, tram poles and
 wires, the route 109 tram on Bay Street and its movement, pedestrians and seagulls, five
 workshops, car on its wheels, throttle → speed, left steering
 actually turns left, map open releases the throttle, camera cycling, map open/search/

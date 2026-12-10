@@ -155,6 +155,8 @@ func _build_one(world: WorldBuilder, b: Dictionary, seed_index: int) -> void:
 
 	if detail and style not in ["warehouse", "outbuilding"]:
 		_facade_relief(kit, size, wall_height, wall_col, fac, style)
+	if detail:
+		_roof_details(kit, size, wall_height, roof_rise, style, roof_col, rng)
 
 	# Collider (one box per building) and the front fence's collider.
 	var world_center := Vector3(centroid.x, height * 0.5, centroid.y)
@@ -246,7 +248,86 @@ func _house_roof(kit: MeshKit, size: Vector2, wall_height: float, rise: float,
 		kit.add_roof_hip("roof", Vector3(0, wall_height, 0), size, wall_height + rise, roof_col, 0.45)
 
 
-# ------------------------------------------------------------------ residential
+# ------------------------------------------------------------------ roof life
+
+## Ridge capping, solar arrays, whirlybirds and TV aerials: what a real roof
+## carries above the wall line. Only in the walk-up district, so the outer
+## suburbs keep their cheap shells.
+func _roof_details(kit: MeshKit, size: Vector2, wall_height: float, rise: float,
+		style: String, roof_col: Color, rng: RandomNumberGenerator) -> void:
+	if style in ["house", "terrace", "semidetached", "civic"] and rise > 0.05:
+		_ridge_cap(kit, size, wall_height, rise, roof_col)
+		return
+	if style in ["warehouse", "outbuilding"]:
+		return
+	var deck := wall_height + 0.06
+	if style == "shop":
+		deck = wall_height + 0.75
+	if rng.randf() < 0.42:
+		_solar_array(kit, size, deck, rng)
+	if rng.randf() < 0.45:
+		_whirlybird(kit, size, deck, rng)
+	if rng.randf() < 0.4:
+		_aerial(kit, size, deck, rng)
+
+
+func _ridge_cap(kit: MeshKit, size: Vector2, wall_height: float, rise: float,
+		roof_col: Color) -> void:
+	var hx: float = size.x * 0.5 + 0.45
+	var hz: float = size.y * 0.5 + 0.45
+	var y := wall_height + rise + 0.03
+	var col := roof_col.darkened(0.22)
+	var half := absf(hx - hz)
+	if half < 0.1:
+		kit.add_box("roof_tile", Vector3(0, y, 0), Vector3(0.44, 0.14, 0.44), col)
+		return
+	if hx > hz:
+		kit.add_beam("roof_tile", Vector3(-half, y, 0), Vector3(half, y, 0), 0.26, col, 0.2)
+	else:
+		kit.add_beam("roof_tile", Vector3(0, y, -half), Vector3(0, y, half), 0.26, col, 0.2)
+
+
+## Three by two tilted modules on a frame, facing north like a real install.
+func _solar_array(kit: MeshKit, size: Vector2, deck: float, rng: RandomNumberGenerator) -> void:
+	var origin := Vector3(rng.randf_range(-size.x * 0.22, size.x * 0.22), deck,
+		rng.randf_range(-size.y * 0.22, size.y * 0.22))
+	var tilt := Basis(Vector3.RIGHT, deg_to_rad(-18.0))
+	var panel := Color(0.1, 0.16, 0.25)
+	for row in 2:
+		for col in 3:
+			var p := origin + Vector3(float(col) * 1.22 - 1.22, 0.0, float(row) * 0.98)
+			kit.add_box_basis("darkmetal", p + Vector3(0, 0.2, 0), Vector3(1.16, 0.045, 0.9),
+				panel, tilt)
+			kit.add_box_basis("metal", p + Vector3(0, 0.09, 0), Vector3(1.2, 0.035, 0.94),
+				Color(0.72, 0.74, 0.76), tilt)
+	kit.add_beam("metal", origin + Vector3(-0.4, 0.0, -0.45),
+		origin + Vector3(-0.4, 0.16, -0.45), 0.04, Color(0.55, 0.57, 0.59))
+	kit.add_beam("metal", origin + Vector3(0.4, 0.0, -0.45),
+		origin + Vector3(0.4, 0.16, -0.45), 0.04, Color(0.55, 0.57, 0.59))
+
+
+func _whirlybird(kit: MeshKit, size: Vector2, deck: float, rng: RandomNumberGenerator) -> void:
+	var p := Vector3(rng.randf_range(-size.x * 0.3, size.x * 0.3), deck,
+		rng.randf_range(-size.y * 0.3, size.y * 0.3))
+	var metal := Color(0.66, 0.68, 0.7)
+	kit.add_cylinder("metal", p, 0.05, 0.05, 0.32, metal, 5, Vector3.UP, false)
+	kit.add_cylinder("metal", p + Vector3(0, 0.32, 0), 0.2, 0.11, 0.24, metal, 6)
+	kit.add_sphere("metal", p + Vector3(0, 0.58, 0), 0.13, metal, 2, 6)
+
+
+func _aerial(kit: MeshKit, size: Vector2, deck: float, rng: RandomNumberGenerator) -> void:
+	var p := Vector3(rng.randf_range(-size.x * 0.28, size.x * 0.28), deck,
+		rng.randf_range(-size.y * 0.28, size.y * 0.28))
+	var metal := Color(0.42, 0.44, 0.46)
+	kit.add_cylinder("metal", p, 0.04, 0.03, 2.4, metal, 4, Vector3.UP, false)
+	for i in 4:
+		var y := 1.15 + float(i) * 0.24
+		var half := 0.34 + float(i) * 0.1
+		kit.add_beam("metal", p + Vector3(-half, y, 0), p + Vector3(half, y, 0), 0.018, metal)
+	kit.add_beam("metal", p + Vector3(0, 1.0, -0.5), p + Vector3(0, 1.0, 0.5), 0.018, metal)
+
+
+# ---------------------------------------------------------------- residential
 
 func _residential(kit: MeshKit, b: Dictionary, size: Vector2, wall_height: float,
 		wall_col: Color, rng: RandomNumberGenerator, fac: Dictionary, style: String) -> void:
@@ -293,6 +374,13 @@ func _residential(kit: MeshKit, b: Dictionary, size: Vector2, wall_height: float
 	else:
 		var dp2 := _facade_point(size, fac, -frontage * 0.3, 1.05)
 		_door(kit, dp2 + _facade_normal(fac) * 2.4, _facade_right(fac), _facade_normal(fac), 0.95, 2.1)
+	# Electricity meter box and its conduit, on the street wall by the door.
+	var meter := _facade_point(size, fac, frontage * 0.4, 1.35)
+	kit.add_box_basis("metal", meter + _facade_normal(fac) * 0.07, Vector3(0.34, 0.46, 0.1),
+		Color(0.72, 0.73, 0.7), Basis(_facade_right(fac), Vector3.UP, _facade_normal(fac)))
+	kit.add_box_basis("metal", meter + _facade_normal(fac) * 0.05 + Vector3(0, 0.75, 0),
+		Vector3(0.07, 1.5, 0.06), Color(0.62, 0.63, 0.6),
+		Basis(_facade_right(fac), Vector3.UP, _facade_normal(fac)))
 
 	# Side windows for detached houses (never for terrace rows on the boundary).
 	if style == "house":
@@ -419,6 +507,13 @@ func _shop(kit: MeshKit, size: Vector2, wall_height: float, wall_col: Color,
 		var p := sf + right * along + normal * 0.06
 		kit.add_box_basis("trim", Vector3(p.x, p.y, p.z), Vector3(0.07, 2.35, 0.07),
 			Color(0.24, 0.24, 0.26), Basis(right, Vector3.UP, normal))
+	# A step and a mat at the door, so the shopfront is entered, not painted on.
+	kit.add_box("concrete", base + normal * 0.32 + Vector3(0, 0.05, 0),
+		Vector3(1.8 if int(fac["axis"]) == 0 else 0.6, 0.1, 0.6 if int(fac["axis"]) == 0 else 1.8),
+		Color(0.66, 0.64, 0.6))
+	kit.add_box("darkmetal", base + normal * 0.36 + Vector3(0, 0.11, 0),
+		Vector3(1.3 if int(fac["axis"]) == 0 else 0.5, 0.02, 0.5 if int(fac["axis"]) == 0 else 1.3),
+		Color(0.18, 0.2, 0.21))
 	# Awning over the footpath.
 	var aw_col := AWNING_COLORS[rng.randi_range(0, AWNING_COLORS.size() - 1)]
 	var aw_y := 3.05
@@ -436,6 +531,14 @@ func _shop(kit: MeshKit, size: Vector2, wall_height: float, wall_col: Color,
 		var lp := fascia_c + right * along2 + normal * 0.04
 		kit.add_box_basis("sign", Vector3(lp.x, lp.y, lp.z), Vector3(0.06 if int(fac["axis"]) == 0 else 0.5,
 			0.14, 0.5 if int(fac["axis"]) == 0 else 0.06), Color(0.96, 0.95, 0.9), aw_basis)
+	# Tie rods from the awning edge back to the wall, and downlights under it.
+	for s in SIDES:
+		var outer := aw_c + right * (frontage * 0.42 * s) + normal * (aw_depth * 0.45)
+		var wall_pt := base + right * (frontage * 0.42 * s) + Vector3(0, aw_y + 0.3, 0) + normal * 0.05
+		kit.add_beam("metal", outer, wall_pt, 0.03, Color(0.3, 0.31, 0.33))
+	for i in (3 if detail else 0):
+		var dl := aw_c + right * lerpf(-frontage * 0.32, frontage * 0.32, float(i) / 2.0) - Vector3(0, 0.07, 0) + normal * 0.1
+		kit.add_disc_oriented("emissive", dl, 0.11, Color(1.0, 0.9, 0.7), 8, Basis(right, normal, -Vector3.UP))
 	# Upper floors.
 	var floors := int(maxf(1.0, wall_height / 3.3))
 	for f in range(1, floors):
@@ -573,9 +676,12 @@ func _window(kit: MeshKit, origin: Vector3, right: Vector3, up: Vector3, normal:
 			var t: float = float(i) / float(rows) - 0.5
 			var mp2 := origin + up * (t * h * 0.86) + normal * 0.05
 			_panel(kit, mp2, right, up, w * 0.86, 0.05, normal, frame_col.darkened(0.1), "trim")
-	# Sill: one flat strip, not a box.
+	# Sill and a projecting lintel: two thin strips give the opening a cast
+	# shadow and stop a wall reading as wallpaper with holes in it.
 	var sill := origin - up * (h * 0.5) + normal * 0.04
 	_panel(kit, sill, right, up, w + 0.12, 0.09, normal, frame_col, "trim")
+	var lintel := origin + up * (h * 0.5 + 0.07) + normal * 0.05
+	_panel(kit, lintel, right, up, w + 0.2, 0.12, normal, frame_col.lightened(0.03), "trim")
 
 
 func _door(kit: MeshKit, origin: Vector3, right: Vector3, normal: Vector3, w: float, h: float) -> void:

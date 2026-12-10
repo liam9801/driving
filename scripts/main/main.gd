@@ -3,7 +3,6 @@ extends Node3D
 ## the top-level game loop (driving input, GPS waypoint, auto shops, day cycle).
 
 const WAYPOINT_COLOR := Color(0.2, 0.85, 1.0)
-const NameLabelsScript := preload("res://scripts/world/name_labels.gd")
 
 var world: WorldBuilder
 var vehicle: VehicleController
@@ -18,9 +17,7 @@ var touch_controls: TouchControls
 var loading: LoadingOverlay
 
 var _waypoint_node: Node3D
-var _waypoint_label: Label3D
 var _guide_node: Node3D
-var _labels
 var _place_timer: float = 0.0
 var _route_mesh: MeshInstance3D
 var _shop_open: bool = false
@@ -52,9 +49,6 @@ func _ready() -> void:
 	_spawn_life()
 	_build_ui()
 	_build_waypoint_visuals()
-	_labels = NameLabelsScript.new()
-	_labels.name = "NameLabels"
-	_node("World").add_child(_labels)
 	_connect_signals()
 	loading.finish()
 	print("[Main] Port Melbourne online — %d shops, %d lanes" % [
@@ -185,17 +179,6 @@ func _build_waypoint_visuals() -> void:
 	cone.position = Vector3(0, 15.4, 0)
 	_waypoint_node.add_child(cone)
 
-	_waypoint_label = Label3D.new()
-	_waypoint_label.font_size = 30
-	_waypoint_label.pixel_size = 0.01
-	_waypoint_label.fixed_size = true
-	_waypoint_label.modulate = Color(0.85, 0.98, 1)
-	_waypoint_label.outline_size = 12
-	_waypoint_label.outline_modulate = Color(0.02, 0.05, 0.08)
-	_waypoint_label.position = Vector3(0, 17.4, 0)
-	_waypoint_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_waypoint_node.add_child(_waypoint_label)
-
 	# A small arrow over the car, so the giant destination label is not needed.
 	_guide_node = Node3D.new()
 	_guide_node.name = "GuideArrow"
@@ -250,7 +233,6 @@ func _process(delta: float) -> void:
 		var car_pos := vehicle.global_position
 		var target := GameState.waypoint
 		_waypoint_node.global_position = Vector3(target.x, 0.0, target.z)
-		_waypoint_label.text = GameState.waypoint_label
 		_waypoint_node.visible = true
 		if _guide_node != null:
 			var dir := target - car_pos
@@ -265,8 +247,6 @@ func _process(delta: float) -> void:
 		if _guide_node != null:
 			_guide_node.visible = false
 
-	if _labels != null:
-		_labels.refresh(vehicle.global_position, delta)
 	if street_life != null:
 		street_life.refresh(vehicle.global_position, delta)
 	if tram != null:
@@ -352,8 +332,8 @@ func _smoke_test() -> void:
 			albert = true
 			break
 	check.call(albert, "Albert Park relation outline present")
-	check.call(_labels != null and _labels.visible_count() > 0, "name labels above nearby places")
 	check.call(hud != null and not hud._place_label.text.is_empty(), "building identification line")
+	check.call(world.detail_props > 500, "tactile paving and kerb drains at the corners")
 	print("[SmokeTest] world stats: %s" % str(world.stats()))
 	var bay := world.get_node_or_null("PORT_PHILLIP_BAY_PLACEHOLDER")
 	if bay == null:

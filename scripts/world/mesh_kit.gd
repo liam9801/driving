@@ -25,6 +25,7 @@ var _surfaces: Dictionary = {}
 var _tri_counts: Dictionary = {}
 var _mat_keys: Array[String] = []
 static var _texture_cache: Dictionary = {}
+static var _normal_cache: Dictionary = {}
 
 
 func _surface(key: String) -> SurfaceTool:
@@ -569,7 +570,57 @@ static func _textured(albedo: Color, roughness: float, metallic: bool, kind: Str
 	m.uv1_world_triplanar = true
 	m.uv1_scale = Vector3(scale, scale, scale)
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	# Relief from the same pattern: brick courses, roof ribs and render grain
+	# catch the low sun instead of reading as a printed flat colour.
+	m.normal_enabled = true
+	m.normal_texture = _normal_texture(kind)
+	m.normal_scale = _normal_scale(kind)
 	return m
+
+
+## Normal map derived from the brightness pattern of the detail map, so every
+## surface gets the bump of its own texture without a second authored asset.
+static func _normal_texture(kind: String) -> ImageTexture:
+	if _normal_cache.has(kind):
+		return _normal_cache[kind] as ImageTexture
+	var src := _surface_texture(kind).get_image()
+	if src == null:
+		return null
+	if src.is_compressed():
+		src.decompress()
+	var w := src.get_width()
+	var h := src.get_height()
+	var img := Image.create(w, h, false, Image.FORMAT_RGB8)
+	var strength := 2.1
+	for y in h:
+		for x in w:
+			var l := _luma_at(src, x - 1, y, w, h)
+			var r := _luma_at(src, x + 1, y, w, h)
+			var u := _luma_at(src, x, y - 1, w, h)
+			var d := _luma_at(src, x, y + 1, w, h)
+			var n := Vector3((l - r) * strength, (u - d) * strength, 1.0).normalized()
+			img.set_pixel(x, y, Color(n.x * 0.5 + 0.5, n.y * 0.5 + 0.5, n.z * 0.5 + 0.5))
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	_normal_cache[kind] = tex
+	return tex
+
+
+static func _luma_at(img: Image, x: int, y: int, w: int, h: int) -> float:
+	var px := img.get_pixel(posmod(x, w), posmod(y, h))
+	return px.r * 0.299 + px.g * 0.587 + px.b * 0.114
+
+
+static func _normal_scale(kind: String) -> float:
+	match kind:
+		"brick", "rooftile":
+			return 1.0
+		"roofmetal", "concrete", "wood", "bark":
+			return 0.85
+		"grass", "foliage", "sand":
+			return 0.5
+		_:
+			return 0.65
 
 
 static func _surface_texture(kind: String) -> ImageTexture:

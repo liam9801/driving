@@ -16,6 +16,8 @@ const CAR_STEP := 8.4
 const WIRE_Y := 5.55
 const MESSENGER_Y := 6.3
 const POLE_H := 7.2
+const PATH_Y := 0.175
+const ROAD_Y := 0.055
 
 const DRESSED_STREETS: Array[String] = [
 	"Bay Street", "Beach Street", "Station Street", "Princes Street",
@@ -34,6 +36,7 @@ func build(world: WorldBuilder) -> void:
 	await _tram_wires(world)
 	await _cafe_strip(world)
 	await _street_props(world)
+	await _kerb_details(world)
 	_manholes(world)
 	print("[DetailBuilder] %d parked cars, %d cafe tables, %d tram poles, %d street props" % [
 		parked_cars, cafe_tables, tram_poles, props])
@@ -176,7 +179,7 @@ func _parked_cars(world: WorldBuilder) -> void:
 					TrafficVehicle.PALETTE.size() - 1)]
 				var kit := world.kit_at(p)
 				var previous := kit.xform
-				kit.xform = Transform3D(Basis(Vector3.UP, yaw), Vector3(p.x, 0.0, p.y))
+				kit.xform = Transform3D(Basis(Vector3.UP, yaw), Vector3(p.x, ROAD_Y, p.y))
 				_parked_car(kit, colour, rng.randf() < 0.3)
 				kit.xform = previous
 				world.add_collider(Vector3(p.x, 0.7, p.y), Vector3(1.9, 1.35, 4.45),
@@ -331,7 +334,7 @@ func _cafe_strip(world: WorldBuilder) -> void:
 
 func _cafe_set(world: WorldBuilder, p: Vector2, yaw: float, rng: RandomNumberGenerator) -> void:
 	var kit := world.kit_at(p)
-	var base := Vector3(p.x, 0.0, p.y)
+	var base := Vector3(p.x, PATH_Y, p.y)
 	var basis := Basis(Vector3.UP, yaw)
 	# Table: round top on a cast base.
 	kit.add_cylinder("metal", base + Vector3(0, 0.02, 0), 0.34, 0.3, 0.05,
@@ -407,7 +410,7 @@ func _street_props(world: WorldBuilder) -> void:
 func _prop(world: WorldBuilder, p: Vector2, dir: Vector2, side: float, rng: RandomNumberGenerator,
 		street: String) -> void:
 	var kit := world.kit_at(p)
-	var base := Vector3(p.x, 0.0, p.y)
+	var base := Vector3(p.x, PATH_Y, p.y)
 	var yaw := atan2(dir.x, dir.y)
 	var kind := rng.randi_range(0, 5)
 	match kind:
@@ -454,6 +457,66 @@ func _prop(world: WorldBuilder, p: Vector2, dir: Vector2, side: float, rng: Rand
 					Color(0.24, 0.25, 0.27), 6)
 				kit.add_box("marking", base + Vector3(float(sx), 1.0, 0), Vector3(0.2, 0.12, 0.2),
 					Color(0.92, 0.9, 0.8))
+	props += 1
+
+
+# ---------------------------------------------------------------- kerb detail
+
+## Tactile paving at the crossing approaches and a grated stormwater pit at the
+## gutter, the two pieces of kerb you see at every corner in Melbourne.
+func _kerb_details(world: WorldBuilder) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 90210
+	var done := 0
+	for j in world.graph.junctions:
+		if done >= 150:
+			break
+		var pos: Vector3 = j["pos"]
+		if pos.x > CORE_MAX_X or pos.z > CORE_MAX_Z:
+			continue
+		var axes: Array = j.get("axes", [])
+		if axes.is_empty():
+			continue
+		done += 1
+		var radius := float(j.get("radius", 6.5))
+		for axis in axes:
+			var d: Vector3 = axis
+			d.y = 0.0
+			if d.length_squared() < 0.01:
+				continue
+			d = d.normalized()
+			var side := Vector3(-d.z, 0.0, d.x)
+			var centre := pos + d * (radius + 2.6)
+			for s in [-1.0, 1.0]:
+				var across := centre + side * (float(s) * (radius + 2.2))
+				_tactile_pad(world, Vector2(across.x, across.z), atan2(side.x, side.z))
+				var drain := across - d * 1.6
+				_kerb_drain(world, Vector2(drain.x, drain.z), rng)
+		if done % 10 == 0:
+			await world.budget()
+
+
+func _tactile_pad(world: WorldBuilder, p: Vector2, yaw: float) -> void:
+	var kit := world.kit_at(p)
+	var base := Vector3(p.x, PATH_Y + 0.014, p.y)
+	var basis := Basis(Vector3.UP, yaw)
+	kit.add_box_basis("sign", base, Vector3(1.3, 0.028, 0.74), Color(0.93, 0.74, 0.18), basis)
+	# Raised bars, not a flat yellow patch: the pad has to catch the sun.
+	for i in 6:
+		var q := base + basis * Vector3(float(i) * 0.19 - 0.475, 0.016, 0.0)
+		kit.add_box_basis("sign", q, Vector3(0.1, 0.02, 0.6), Color(0.97, 0.83, 0.32), basis)
+	props += 1
+
+
+func _kerb_drain(world: WorldBuilder, p: Vector2, rng: RandomNumberGenerator) -> void:
+	if rng.randf() < 0.35:
+		return
+	var kit := world.kit_at(p)
+	var base := Vector3(p.x, ROAD_Y + 0.012, p.y)
+	kit.add_box("darkmetal", base, Vector3(0.64, 0.03, 0.42), Color(0.14, 0.15, 0.16))
+	for i in 5:
+		kit.add_box("metal", base + Vector3(-0.24 + float(i) * 0.12, 0.02, 0.0),
+			Vector3(0.035, 0.03, 0.36), Color(0.3, 0.31, 0.33))
 	props += 1
 
 
