@@ -15,7 +15,7 @@ of the suburb.
   `res://scenes/main/port_melbourne_world.tscn` (`run/main_scene` in `project.godot`).
 - **Desktop:** `godot --path .` (4.7 or newer).
 - First load bakes the 2048² address-map texture and generates the world in 500 m chunks
-  behind a loading overlay. The full survey is large (≈5.1 M triangles), so give it a few
+  behind a loading overlay. The full survey is large (≈5.3 M triangles), so give it a few
   tens of seconds on an iPad; districts beyond the fog are culled, and the outer suburbs
   are generated at a lighter level of detail.
 
@@ -43,6 +43,16 @@ ironwork, semi-detached houses, townhouses, Bay St shopfronts with awnings, wate
 apartments with balconies, warehouses in the industrial south, and the South Melbourne /
 Albert Park blocks on the way to MSAC. Frontages get gutters, fascia boards, downpipes,
 party-wall strips and a string course between floors.
+
+**Street life** — cars parked at the kerb on the wider streets (with collision), cafe
+tables, chairs, umbrellas and menu boards outside the Bay Street shops, benches, bike
+racks, parking meters, bins, planters and bollards along the footpaths, manhole covers
+in the asphalt, and **route 109**: a W-class tram on Bay Street under overhead poles,
+contact and messenger wires, stopping at the shelter with its doors lit. Around the car,
+60 pedestrians in four clothing variants walk the real footpath lines with swinging
+legs, and 22 seagulls bank and flap over the suburb. It is all merged into the chunked
+mesh batches, and the people and birds are MultiMeshes, so the life costs triangles
+rather than draw calls.
 
 **Light and surface** — a clear-sky afternoon: a compact sun disc, prefiltered sky
 reflections, soft long shadows from a 1.1° sun, and a cool skylight fill from the opposite
@@ -147,10 +157,12 @@ godot --headless --path . --script res://tools/dump_map.gd   # optional map prev
 godot --headless --path . -- --smoke-test
 ```
 
-46 checks: world build, real data counts, 600+ baked open spaces, park surfaces and trees
+53 checks: world build, real data counts, 600+ baked open spaces, park surfaces and trees
 built from real outlines, Albert Park's relation polygon, shoreline walls, building name
 labels, building identification line, bay water mesh, sun and sky-fill lighting, distance
-fog, generated wall and grass detail maps, five workshops, car on its wheels, throttle → speed, left steering
+fog, generated wall and grass detail maps, kerbside parking, cafe tables, tram poles and
+wires, the route 109 tram on Bay Street and its movement, pedestrians and seagulls, five
+workshops, car on its wheels, throttle → speed, left steering
 actually turns left, map open releases the throttle, camera cycling, map open/search/
 waypoint/route, workshop open/apply/close, routes to 139 Cruikshank St and MSAC,
 turn-by-turn text and minimap route/next-turn marker, 46 traffic cars and a knocked-over

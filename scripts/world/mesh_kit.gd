@@ -525,6 +525,18 @@ static func build_materials() -> Dictionary:
 	mats["water"] = _mat(Color(0.13, 0.31, 0.4, 0.86), 0.06, true, false)
 	mats["rust"] = _textured(Color.WHITE, 0.9, false, "rust", 1.0)
 	mats["fabric"] = _textured(Color.WHITE, 0.95, false, "fabric", 1.5)
+	# Kerbside cars: clean paint, matte rubber, polished chrome, lenses that are
+	# almost dark in daylight because a parked car has its lights off.
+	var paint := _mat(Color.WHITE, 0.34, false, true)
+	paint.metallic = 0.4
+	paint.rim_enabled = true
+	paint.rim = 0.12
+	paint.rim_tint = 0.5
+	mats["paint"] = paint
+	mats["rubber"] = _mat(Color(0.09, 0.09, 0.095), 0.86, false, false)
+	mats["chrome"] = _mat(Color(0.92, 0.93, 0.95), 0.14, true, true)
+	mats["light"] = _mat_emit(Color(0.88, 0.88, 0.84), Color(1.0, 0.95, 0.82), 0.3)
+	mats["tail"] = _mat_emit(Color(0.46, 0.05, 0.05), Color(1.0, 0.12, 0.08), 0.25)
 	return mats
 
 

@@ -8,6 +8,8 @@ const NameLabelsScript := preload("res://scripts/world/name_labels.gd")
 var world: WorldBuilder
 var vehicle: VehicleController
 var traffic: TrafficManager
+var tram: Tram
+var street_life: StreetLife
 var day: DayCycle
 var hud: GameHUD
 var address_map: AddressMapUI
@@ -47,6 +49,7 @@ func _ready() -> void:
 
 	_spawn_vehicle()
 	_spawn_traffic()
+	_spawn_life()
 	_build_ui()
 	_build_waypoint_visuals()
 	_labels = NameLabelsScript.new()
@@ -110,6 +113,17 @@ func _spawn_traffic() -> void:
 	traffic.name = "AmbientTraffic"
 	_node("Traffic").add_child(traffic)
 	traffic.setup(world.graph, 46)
+
+
+func _spawn_life() -> void:
+	tram = Tram.new()
+	tram.name = "Route109Tram"
+	_node("Traffic").add_child(tram)
+	tram.setup(world)
+	street_life = StreetLife.new()
+	street_life.name = "StreetLife"
+	_node("World").add_child(street_life)
+	street_life.setup(world)
 
 
 func _build_ui() -> void:
@@ -253,6 +267,10 @@ func _process(delta: float) -> void:
 
 	if _labels != null:
 		_labels.refresh(vehicle.global_position, delta)
+	if street_life != null:
+		street_life.refresh(vehicle.global_position, delta)
+	if tram != null:
+		tram.advance(delta)
 	_update_place(delta)
 	_update_navigation(delta)
 	_top_speed = maxf(_top_speed, vehicle.get_speed_kmh())
@@ -481,6 +499,23 @@ func _smoke_test() -> void:
 		var moved := before.z.distance_to(light.global_transform.basis.z) > 0.05
 		check.call(light.is_down or moved, "traffic light can be knocked over")
 	check.call(hud != null and hud.minimap != null, "HUD + minimap built")
+
+	# --- Street life and the small details ---------------------------------
+	check.call(world.parked_cars > 200, "cars parked along the kerbs")
+	check.call(world.cafe_tables > 20, "cafe tables and umbrellas on Bay Street")
+	check.call(world.tram_poles > 40, "overhead wires carried on Bay Street poles")
+	check.call(tram != null and tram.route_length > 500.0, "route 109 tram runs on Bay Street")
+	var tram_before := 0.0
+	if tram != null:
+		tram_before = tram.progress()
+	for i in 45:
+		await get_tree().physics_frame
+	check.call(tram != null and absf(tram.progress() - tram_before) > 0.4,
+		"tram moves along the street")
+	check.call(street_life != null and street_life.pedestrian_count() >= 30,
+		"pedestrians on the footpaths")
+	check.call(street_life != null and street_life.gull_count() >= 12,
+		"seagulls over the suburb")
 
 	print("[SmokeTest] %d checks, %d failures" % [checks.size(), failures.size()])
 	for f in failures:

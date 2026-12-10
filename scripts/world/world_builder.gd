@@ -35,6 +35,10 @@ var _coast: PackedVector2Array = PackedVector2Array()
 var park_count: int = 0
 var park_trees: int = 0
 var shore_walls: int = 0
+var parked_cars: int = 0
+var cafe_tables: int = 0
+var tram_poles: int = 0
+var detail_props: int = 0
 
 
 func build() -> void:
@@ -83,12 +87,21 @@ func build() -> void:
 	await lb.build(self)
 	await _tick()
 
-	progress_changed.emit(0.92, "Placing auto shops")
+	progress_changed.emit(0.88, "Parking cars, stringing tram wires, dressing the shops")
+	var db := DetailBuilder.new()
+	await db.build(self)
+	parked_cars = db.parked_cars
+	cafe_tables = db.cafe_tables
+	tram_poles = db.tram_poles
+	detail_props = db.props
+	await _tick()
+
+	progress_changed.emit(0.94, "Placing auto shops")
 	var ab := AutoShopBuilder.new()
 	ab.build(self)
 	await _tick()
 
-	progress_changed.emit(0.96, "Sealing the suburb")
+	progress_changed.emit(0.97, "Sealing the suburb")
 	commit_all()
 	colliders.build(self)
 	progress_changed.emit(1.0, "Ready")
